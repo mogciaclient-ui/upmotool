@@ -48,7 +48,16 @@ type Answer = {
   answer: string;
   mode?: string;
   generation?: { mode: string };
-  sources: { id: string; name: string; body?: string; excerpt?: string }[];
+  sources: {
+    id: string;
+    name: string;
+    body?: string;
+    page_number?: number;
+    file_id?: string;
+    fileId?: string;
+    pageNumber?: number;
+    excerpt?: string;
+  }[];
 };
 type Workspace = {
   actor: Actor;
@@ -561,6 +570,18 @@ export default function ConnectedWorkspace() {
                         <b>{source.name}</b>
                       </div>
                       <p>{source.body ?? source.excerpt}</p>
+                      {(source.page_number ?? source.pageNumber) && (
+                        <small>
+                          {source.page_number ?? source.pageNumber}ページ
+                        </small>
+                      )}
+                      {(source.file_id ?? source.fileId) && (
+                        <a
+                          href={`/api/files/${source.file_id ?? source.fileId}`}
+                        >
+                          原本をダウンロード
+                        </a>
+                      )}
                     </div>
                   ))}
                   {!answer?.sources.length && (
@@ -588,10 +609,61 @@ export default function ConnectedWorkspace() {
                 </div>
                 <div>
                   <h3>社内資料を、ひとつの場所に。</h3>
-                  <p>ファイルのアップロード・解析処理は準備中です。</p>
+                  <p>PDF・TXT・Markdown・CSVを選んで追加できます。</p>
                   <small>
-                    先にナレッジページを作成して、検索に利用できます。
+                    2MB・100ページまで。スキャンPDFはOCR後に追加してください。
                   </small>
+                  <label
+                    className="primary"
+                    style={{
+                      display: "inline-block",
+                      cursor: busy ? "wait" : "pointer",
+                    }}
+                  >
+                    {busy ? "資料を読み込み中…" : "資料をアップロード"}
+                    <input
+                      aria-label="資料をアップロード"
+                      type="file"
+                      accept=".pdf,.txt,.md,.csv"
+                      disabled={busy || !folderId}
+                      style={{
+                        position: "absolute",
+                        width: 1,
+                        height: 1,
+                        overflow: "hidden",
+                        clipPath: "inset(50%)",
+                      }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        run(async () => {
+                          if (file.size > 2 * 1024 * 1024)
+                            throw new Error("1ファイル2MBまでです");
+                          const form = new FormData();
+                          form.set("file", file);
+                          form.set("folderId", folderId);
+                          const response = await fetch("/api/uploads", {
+                            method: "POST",
+                            body: form,
+                            credentials: "same-origin",
+                          });
+                          const result = await response.json();
+                          if (!response.ok)
+                            throw Object.assign(
+                              new Error(
+                                result.error ?? "アップロードできませんでした",
+                              ),
+                              { status: response.status },
+                            );
+                          await refresh();
+                          setNotice(
+                            "資料を保存しました。本文を検索対象に追加し、監査ログを記録しました。",
+                          );
+                        });
+                      }}
+                    />
+                  </label>
                 </div>
                 <span className="destination">
                   保存先：
@@ -668,7 +740,9 @@ export default function ConnectedWorkspace() {
                             <td>
                               <span className="file-title">
                                 <FileText size={18} />
-                                <b>{file.name}</b>
+                                <a href={`/api/files/${file.id}`}>
+                                  <b>{file.name}</b>
+                                </a>
                               </span>
                             </td>
                             <td>
@@ -938,6 +1012,7 @@ export default function ConnectedWorkspace() {
                                     view: "閲覧",
                                     search: "検索",
                                     "pages.insert": "ページ作成",
+                                    "files.insert": "資料アップロード",
                                     "pages.update": "ページ更新",
                                     "folders.insert": "フォルダ作成",
                                     "folders.update": "フォルダ更新",

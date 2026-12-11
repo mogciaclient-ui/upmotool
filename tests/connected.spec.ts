@@ -169,3 +169,67 @@ test("AI回答・参照元・続けての質問・会話リセット（外部API
   await expect(page.locator(".chat-history")).toHaveCount(0);
   await expect(page.getByLabel("質問", { exact: true })).toHaveValue("");
 });
+
+test("資料アップロードの成功とページ付き参照元（有料APIなし）", async ({
+  page,
+}) => {
+  let uploaded = false;
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: {
+        ...workspace,
+        aiEnabled: true,
+        files: uploaded
+          ? [
+              {
+                id: "f1",
+                folder_id: folder.id,
+                name: "upload-guide.pdf",
+                kind: "pdf",
+                status: "ready",
+              },
+            ]
+          : [],
+      },
+    }),
+  );
+  await page.route("**/api/uploads", async (route) => {
+    uploaded = true;
+    return route.fulfill({ json: { id: "f1", status: "ready" } });
+  });
+  await page.route("**/api/actions", (route) =>
+    route.fulfill({
+      json: {
+        id: "q1",
+        question: "BudgetPenguin deadline?",
+        answer: "金曜日16時までです。[1]",
+        mode: "generated",
+        sources: [
+          {
+            id: "s1",
+            name: "upload-guide.pdf",
+            body: "BudgetPenguin Friday 16:00",
+            file_id: "f1",
+            page_number: 2,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "試験共有", exact: true }).click();
+  await page
+    .getByLabel("資料をアップロード", { exact: true })
+    .setInputFiles("tests/fixtures/upload-guide.pdf");
+  await expect(page.getByRole("status")).toContainText("監査ログ");
+  await expect(page.getByText("読込済", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "ナレッジ検索", exact: true }).click();
+  await page
+    .getByLabel("質問", { exact: true })
+    .fill("BudgetPenguin deadline?");
+  await page.getByRole("button", { name: "AIに質問", exact: true }).click();
+  await expect(page.getByText("2ページ", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "原本をダウンロード" }),
+  ).toHaveAttribute("href", "/api/files/f1");
+});

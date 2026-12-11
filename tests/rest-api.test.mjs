@@ -62,6 +62,12 @@ async function initialize() {
       "utf8",
     ),
   );
+  await db.exec(
+    await readFile(
+      new URL("../database/uploads-api.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   await db.query("insert into private.rpc_config(signing_key) values($1)", [
     key,
   ]);
@@ -223,6 +229,104 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
         )
       ).rows[0].n,
       2,
+    );
+    const uploadFolder = await call("folder.create", {
+      tokenHash: ownerToken,
+      name: "Upload owner",
+      kind: "owner",
+    });
+    const filePayload = {
+      tokenHash: ownerToken,
+      folderId: uploadFolder.id,
+      name: "rule.pdf",
+      kind: "pdf",
+      content: Buffer.from("%PDF-1.4 test original").toString("base64"),
+      chunks: [{ page: 2, body: "BudgetPenguin deadline Friday 16:00" }],
+    };
+    await assert.rejects(
+      call("file.authorize", {
+        tokenHash: memberToken,
+        folderId: uploadFolder.id,
+      }),
+      /folder_denied/,
+    );
+    await assert.rejects(
+      call("file.upload", { ...filePayload, tokenHash: foreignToken }),
+      /folder_denied/,
+    );
+    const uploaded = await call("file.upload", filePayload);
+    assert.equal(uploaded.status, "ready");
+    const downloaded = await call("file.download", {
+      tokenHash: ownerToken,
+      id: uploaded.id,
+    });
+    assert.equal(downloaded.content, filePayload.content);
+    await assert.rejects(
+      call("file.download", { tokenHash: memberToken, id: uploaded.id }),
+      /not_found/,
+    );
+    assert.equal(
+      (
+        await call("question.sources", {
+          tokenHash: ownerToken,
+          folderId: uploadFolder.id,
+        })
+      )[0].page_number,
+      2,
+    );
+    assert.equal(
+      (
+        await call("question.sources", {
+          tokenHash: memberToken,
+          folderId: uploadFolder.id,
+        })
+      ).length,
+      0,
+    );
+    await assert.rejects(
+      call("file.upload", {
+        ...filePayload,
+        name: "broken.txt",
+        kind: "txt",
+        chunks: [{ page: 0, body: "bad" }],
+      }),
+      /invalid_chunk/,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int n from public.file_versions where file_id=$1",
+          [uploaded.id],
+        )
+      ).rows[0].n,
+      1,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int n from public.access_logs where target=$1 and action='files.insert'",
+          [uploaded.id],
+        )
+      ).rows[0].n,
+      1,
+    );
+    await db.exec(
+      "alter table public.access_logs add constraint reject_upload check(action<>'files.insert') not valid",
+    );
+    await assert.rejects(
+      call("file.upload", { ...filePayload, name: "atomic.txt", kind: "txt" }),
+      /reject_upload/,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int n from public.files where name='atomic.txt'",
+        )
+      ).rows[0].n,
+      0,
+    );
+    await db.exec(
+      "alter table public.access_logs drop constraint reject_upload",
     );
     const chunks = await call("question.sources", {
       tokenHash: memberToken,

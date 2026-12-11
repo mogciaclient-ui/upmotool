@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
   devIndicators: false,
+  serverExternalPackages: ["pdf-parse", "pdfjs-dist", "@napi-rs/canvas"],
+  outputFileTracingIncludes: {
+    "/api/uploads": [
+      "./lib/server/pdf-worker.mjs",
+      "./node_modules/pdf-parse/dist/**/*",
+      "./node_modules/pdfjs-dist/legacy/build/**/*",
+      "./node_modules/@napi-rs/canvas*/**/*",
+    ],
+  },
   agentRules: false,
   experimental: { agentUpgrade: false },
   distDir: process.env.UPMO_DIST_DIR ?? ".next",
