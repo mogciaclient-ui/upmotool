@@ -23,13 +23,13 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "UPMO_MODE=demo UPMO_SUPABASE_URL= UPMO_SUPABASE_PUBLISHABLE_KEY= UPMO_SESSION_KEY= UPMO_DIST_DIR=.next-demo-test npm run dev -- --hostname 127.0.0.1 --port 3212",
+        "UPMO_AI_ENABLED=0 OPENAI_API_KEY= UPMO_MODE=demo UPMO_SUPABASE_URL= UPMO_SUPABASE_PUBLISHABLE_KEY= UPMO_SESSION_KEY= UPMO_DIST_DIR=.next-demo-test npm run dev -- --hostname 127.0.0.1 --port 3212",
       url: "http://127.0.0.1:3212",
       reuseExistingServer: true,
     },
     {
       command:
-        "UPMO_SUPABASE_URL= UPMO_SUPABASE_PUBLISHABLE_KEY= UPMO_SESSION_KEY= UPMO_KAGIMO_ENABLED=0 UPMO_MODE=live UPMO_DIST_DIR=.next-live-test npm run dev -- --hostname 127.0.0.1 --port 3211",
+        "UPMO_AI_ENABLED=0 OPENAI_API_KEY= UPMO_SUPABASE_URL= UPMO_SUPABASE_PUBLISHABLE_KEY= UPMO_SESSION_KEY= UPMO_KAGIMO_ENABLED=0 UPMO_MODE=live UPMO_DIST_DIR=.next-live-test npm run dev -- --hostname 127.0.0.1 --port 3211",
       url: "http://127.0.0.1:3211",
       reuseExistingServer: true,
     },

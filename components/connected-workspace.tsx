@@ -42,6 +42,14 @@ type PageRow = {
   current_version: number;
   body?: { text?: string };
 };
+type Answer = {
+  id?: string;
+  question?: string;
+  answer: string;
+  mode?: string;
+  generation?: { mode: string };
+  sources: { id: string; name: string; body?: string; excerpt?: string }[];
+};
 type Workspace = {
   actor: Actor;
   folders: FolderRow[];
@@ -53,7 +61,8 @@ type Workspace = {
     status: string;
   }[];
   pages: PageRow[];
-  questions: { id: string; question: string; answer: string }[];
+  questions: (Answer & { id: string; question: string })[];
+  aiEnabled?: boolean;
   members: { id: string; name: string; email: string; role: string }[];
   logs: {
     id: string;
@@ -90,10 +99,8 @@ export default function ConnectedWorkspace() {
     [menu, setMenu] = useState(false),
     [folderId, setFolderId] = useState(""),
     [question, setQuestion] = useState(""),
-    [answer, setAnswer] = useState<{
-      answer: string;
-      sources: { id: string; name: string; body: string }[];
-    } | null>(null),
+    [answer, setAnswer] = useState<Answer | null>(null),
+    [turns, setTurns] = useState<Answer[]>([]),
     [current, setCurrent] = useState<PageRow | null>(null),
     [title, setTitle] = useState(""),
     [body, setBody] = useState(""),
@@ -212,6 +219,8 @@ export default function ConnectedWorkspace() {
               className={view === "files" && folderId === f.id ? "active" : ""}
               onClick={() => {
                 setFolderId(f.id);
+                setAnswer(null);
+                setTurns([]);
                 setView("files");
                 setMenu(false);
               }}
@@ -234,7 +243,8 @@ export default function ConnectedWorkspace() {
                   key={q.id}
                   onClick={() => {
                     setQuestion(q.question);
-                    setAnswer({ answer: q.answer, sources: [] });
+                    setAnswer(q);
+                    setTurns([]);
                     setView("search");
                     setMenu(false);
                   }}
@@ -342,12 +352,16 @@ export default function ConnectedWorkspace() {
               onSubmit={(e) => {
                 e.preventDefault();
                 run(async () => {
-                  setAnswer(
-                    await act("question.ask", {
-                      question,
-                      folderId: folderId || null,
-                    }),
-                  );
+                  const result = await act("question.ask", {
+                    question,
+                    folderId: folderId || null,
+                    previousIds: [...turns, ...(answer ? [answer] : [])]
+                      .flatMap((t) => (t.id ? [t.id] : []))
+                      .slice(-2),
+                  });
+                  if (answer)
+                    setTurns((previous) => [...previous, answer].slice(-5));
+                  setAnswer(result);
                   await refresh();
                 });
               }}
@@ -361,7 +375,11 @@ export default function ConnectedWorkspace() {
                 required
               />
               <button className="primary" disabled={busy}>
-                資料を検索
+                {busy
+                  ? "回答を準備中…"
+                  : workspace.aiEnabled
+                    ? "AIに質問"
+                    : "資料を検索"}
               </button>
             </form>
           )}
@@ -372,7 +390,7 @@ export default function ConnectedWorkspace() {
                 id="folder"
                 value={folderId}
                 onChange={(e) => {
-                  setFolderId(e.target.value);
+                  (setFolderId(e.target.value), setAnswer(null), setTurns([]));
                   setAnswer(null);
                   setCurrent(null);
                   setTitle("");
@@ -427,7 +445,33 @@ export default function ConnectedWorkspace() {
           {view === "search" && (
             <div className="columns search-layout">
               <section>
-                {answer && <div className="question">{question}</div>}
+                {turns.map((turn, i) => (
+                  <div className="chat-history" key={turn.id ?? i}>
+                    <div className="question">{turn.question}</div>
+                    <div className="card answer">
+                      <p style={{ whiteSpace: "pre-wrap" }}>{turn.answer}</p>
+                      <small>
+                        参照元：{turn.sources.map((s) => s.name).join("、")}
+                      </small>
+                    </div>
+                  </div>
+                ))}
+                {answer && (
+                  <div className="question">{answer.question ?? question}</div>
+                )}
+                {answer && (
+                  <button
+                    className="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setTurns([]);
+                      setAnswer(null);
+                      setQuestion("");
+                    }}
+                  >
+                    新しい会話
+                  </button>
+                )}
                 <div className="card answer">
                   <div className="ai-heading">
                     <span className="ai-icon">
@@ -438,15 +482,18 @@ export default function ConnectedWorkspace() {
                   <div className="answer-body">
                     {answer ? (
                       <>
-                        <p>{answer.answer}</p>
+                        <p style={{ whiteSpace: "pre-wrap" }}>
+                          {answer.answer}
+                        </p>
                         <div className="notice">
                           <b>参照元を確認してください</b>
-                          <p>
-                            閲覧できる資料の本文から、該当する内容を表示しています。
-                          </p>
+                          <p>回答とあわせて、右側の資料も確認してください。</p>
                         </div>
                         <p className="muted search-disclaimer">
-                          現在は資料本文を引用する検索です。AI生成はまだ接続していません。
+                          {(answer.mode ?? answer.generation?.mode) ===
+                          "generated"
+                            ? "閲覧できる資料をもとにAIが回答しました。内容は参照元と照合してください。"
+                            : "資料本文を引用した検索結果です。"}
                         </p>
                       </>
                     ) : (
@@ -454,7 +501,9 @@ export default function ConnectedWorkspace() {
                         <Search size={38} />
                         <h3>社内の知識を、すぐそばに。</h3>
                         <p>
-                          質問すると、閲覧できる資料の該当箇所を表示します。
+                          {workspace.aiEnabled
+                            ? "閲覧できる資料をもとにAIが回答します。続けて質問することもできます。"
+                            : "質問すると、閲覧できる資料の該当箇所を表示します。"}
                         </p>
                       </div>
                     )}
@@ -469,7 +518,8 @@ export default function ConnectedWorkspace() {
                           key={q.id}
                           onClick={() => {
                             setQuestion(q.question);
-                            setAnswer({ answer: q.answer, sources: [] });
+                            setAnswer(q);
+                            setTurns([]);
                           }}
                         >
                           {q.question}
@@ -510,7 +560,7 @@ export default function ConnectedWorkspace() {
                         <FileText size={17} />
                         <b>{source.name}</b>
                       </div>
-                      <p>{source.body}</p>
+                      <p>{source.body ?? source.excerpt}</p>
                     </div>
                   ))}
                   {!answer?.sources.length && (
@@ -559,7 +609,11 @@ export default function ConnectedWorkspace() {
                       (folder.id === folderId ? "selected-folder" : "")
                     }
                     key={folder.id}
-                    onClick={() => setFolderId(folder.id)}
+                    onClick={() => {
+                      setFolderId(folder.id);
+                      setAnswer(null);
+                      setTurns([]);
+                    }}
                   >
                     <Folder
                       size={38}

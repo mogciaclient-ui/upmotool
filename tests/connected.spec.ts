@@ -128,3 +128,44 @@ test("接続画面の全ページがPC・スマホで収まり、管理画面は
     }
   }
 });
+
+test("AI回答・参照元・続けての質問・会話リセット（外部API通信なし）", async ({
+  page,
+}) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: { ...workspace, aiEnabled: true } }),
+  );
+  const inputs: Record<string, unknown>[] = [];
+  await page.route("**/api/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    inputs.push(input);
+    return route.fulfill({
+      json: {
+        id: `q${inputs.length}`,
+        question: input.question,
+        answer: "申請期限は金曜日です。[1]",
+        mode: "generated",
+        sources: [
+          { id: "s1", name: "申請手順", body: "申請期限は金曜日です。" },
+        ],
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByLabel("質問", { exact: true }).fill("申請期限は？");
+  await page.getByRole("button", { name: "AIに質問", exact: true }).click();
+  await expect(
+    page.getByText("閲覧できる資料をもとにAIが回答しました。", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText("申請手順", { exact: true })).toBeVisible();
+  await page.getByLabel("質問", { exact: true }).fill("必要なものは？");
+  await page.getByRole("button", { name: "AIに質問", exact: true }).click();
+  await expect(page.locator(".chat-history")).toContainText("申請期限は？");
+  expect(inputs[1].previousIds).toEqual(["q1"]);
+  expect(inputs[1]).not.toHaveProperty("answer");
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await expect(page.locator(".chat-history")).toHaveCount(0);
+  await expect(page.getByLabel("質問", { exact: true })).toHaveValue("");
+});

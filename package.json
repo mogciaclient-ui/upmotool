@@ -10,6 +10,7 @@
     "test": "node --test tests/*.test.mjs && node --conditions=react-server --import tsx --test tests/*.test.ts && playwright test",
     "format": "prettier --write app lib components integrations tests next.config.ts playwright.config.ts",
     "check:connection": "node --env-file=.env.local --conditions=react-server --import tsx scripts/check-connection.ts",
+    "setup:ai": "node scripts/configure-ai.mjs",
     "setup:db": "node scripts/configure-db.mjs",
     "verify:api": "node --env-file=.env.local --conditions=react-server --import tsx scripts/verify-api.ts"
   },

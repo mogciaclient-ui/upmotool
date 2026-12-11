@@ -53,6 +53,9 @@ async function initialize() {
       "utf8",
     ),
   );
+  await db.exec(
+    await readFile(new URL("../database/ai-api.sql", import.meta.url), "utf8"),
+  );
   await db.query("insert into private.rpc_config(signing_key) values($1)", [
     key,
   ]);
@@ -236,6 +239,87 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       }),
       /source_changed/,
     );
+    // AI reservations are atomic and shared across the company, including multiple users.
+    const reserved = await call("question.ai.reserve", {
+      tokenHash: memberToken,
+      question: "期限は？",
+      sourceIds: chunks.map((c) => c.id),
+    });
+    const aiArgs = {
+      tokenHash: memberToken,
+      requestId: reserved.id,
+      answer: "資料に基づく回答です。[1]",
+      model: "gpt-5.4-mini-2026-03-17",
+      inputTokens: 200,
+      outputTokens: 30,
+    };
+    const aiAnswer = await call("question.ai.save", aiArgs);
+    assert.equal(aiAnswer.mode, "generated");
+    assert.equal(aiAnswer.answer, aiArgs.answer);
+    assert.equal(aiAnswer.generation.inputTokens, 200);
+    await assert.rejects(
+      call("question.ai.save", aiArgs),
+      /invalid_generation/,
+    );
+    const context = await call("question.context", {
+      tokenHash: memberToken,
+      ids: [aiAnswer.id],
+      folderId: shared,
+    });
+    assert.equal(context[0].question, "期限は？");
+    assert.deepEqual(
+      await call("question.context", {
+        tokenHash: foreignToken,
+        ids: [aiAnswer.id],
+      }),
+      [],
+    );
+    const stale = await call("question.ai.reserve", {
+      tokenHash: memberToken,
+      question: "期限は？",
+      sourceIds: chunks.map((c) => c.id),
+    });
+    await call("page.save", {
+      tokenHash: memberToken,
+      id: page.id,
+      version: 2,
+      title: "Rule",
+      body: "After",
+    });
+    await assert.rejects(
+      call("question.ai.save", { ...aiArgs, requestId: stale.id }),
+      /source_changed/,
+    );
+    // A private reservation never grants anonymous or member table access.
+    await db.exec("set role anon");
+    await assert.rejects(
+      db.query("select * from private.ai_runs"),
+      /permission denied/,
+    );
+    await db.exec("reset role");
+    const freshChunks = await call("question.sources", {
+      tokenHash: memberToken,
+      folderId: shared,
+    });
+    for (let i = 0; i < 18; i++) {
+      await db.exec(
+        "delete from private.rate_limits where key like 'ai-user:%'",
+      );
+      await call("question.ai.reserve", {
+        tokenHash: i % 2 ? ownerToken : memberToken,
+        question: "Rule",
+        sourceIds: freshChunks.map((c) => c.id),
+      });
+    }
+    await db.exec("delete from private.rate_limits where key like 'ai-user:%'");
+    await assert.rejects(
+      call("question.ai.reserve", {
+        tokenHash: ownerToken,
+        question: "Rule",
+        sourceIds: freshChunks.map((c) => c.id),
+      }),
+      /ai_daily_limit/,
+    );
     await assert.rejects(
       call("member.role", {
         tokenHash: memberToken,
@@ -270,7 +354,7 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       call("page.save", {
         tokenHash: memberToken,
         id: page.id,
-        version: 2,
+        version: 3,
         title: "Rule",
         body: "Must roll back",
       }),

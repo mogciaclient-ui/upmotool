@@ -3,9 +3,13 @@ import { responseError } from "../../../lib/server/security";
 export const runtime = "nodejs";
 export async function GET() {
   try {
-    return Response.json(await withActor(({ call }) => call("workspace")), {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const workspace = await withActor(({ call }) => call("workspace"));
+    return Response.json(
+      { ...workspace, aiEnabled: process.env.UPMO_AI_ENABLED === "1" },
+      {
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   } catch (e) {
     return responseError(e);
   }
