@@ -1,0 +1,16 @@
+{
+  "files": [
+    {
+      "path": "src/app/api/[...path]/route.ts",
+      "after": "8a5dcc3e1b0b8756f36578a5b2e4210876c4d535511dbca10b63c72af0e55a6f"
+    },
+    {
+      "path": "src/lib/qr-reuse-report.ts",
+      "after": "56c5eff8f5de9c989bcb0f8ee3581a7a5718eb933113a3db06b66301da64910e"
+    },
+    {
+      "path": "tests/qr-reuse-report.test.ts",
+      "after": "25f28ebce5ec21a843a01562502f73ede356ded97d6be2c440e3885429162b09"
+    }
+  ]
+}

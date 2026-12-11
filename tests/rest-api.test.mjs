@@ -1,0 +1,303 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHmac, randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+const key = Buffer.alloc(32, 7);
+const sign = (
+  op,
+  payload,
+  nonce = randomUUID(),
+  timestamp = Math.floor(Date.now() / 1000),
+) => {
+  const text = JSON.stringify(payload);
+  return [
+    op,
+    text,
+    timestamp,
+    nonce,
+    createHmac("sha256", key)
+      .update(`${timestamp}\n${nonce}\n${op}\n${text}`)
+      .digest("hex"),
+  ];
+};
+async function initialize() {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  await db.exec(
+    `create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;grant usage on schema auth to authenticated;create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select on storage.objects to authenticated;create function storage.foldername(text) returns text[] language sql immutable as $$ select (string_to_array($1,'/'))[1:array_length(string_to_array($1,'/'),1)-1] $$;`,
+  );
+  let sql = await readFile(
+    new URL("../database/schema.sql", import.meta.url),
+    "utf8",
+  );
+  sql = sql
+    .replace(
+      "create extension if not exists vector with schema extensions;",
+      "",
+    )
+    .replace(
+      "embedding extensions.vector(1536)",
+      "embedding double precision[]",
+    );
+  sql =
+    sql.slice(0, sql.indexOf("-- Invoke with the user")) +
+    sql.slice(sql.indexOf("-- Private bucket."));
+  await db.exec(sql);
+  await db.exec(
+    await readFile(new URL("../database/api.sql", import.meta.url), "utf8"),
+  );
+  await db.exec(
+    await readFile(
+      new URL("../database/rest-api.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  await db.query("insert into private.rpc_config(signing_key) values($1)", [
+    key,
+  ]);
+  return db;
+}
+test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session revocation", async () => {
+  const db = await initialize();
+  try {
+    const call = async (op, args, params = sign(op, args)) => {
+      await db.exec("set role anon");
+      try {
+        return (
+          await db.query(
+            "select public.upmo_rpc($1,$2,$3,$4,$5) as result",
+            params,
+          )
+        ).rows[0].result;
+      } finally {
+        await db.exec("reset role");
+      }
+    };
+    await assert.rejects(
+      call("health", {}, [
+        "health",
+        "{}",
+        Math.floor(Date.now() / 1000),
+        randomUUID(),
+        "00".repeat(32),
+      ]),
+      /invalid_rpc_signature/,
+    );
+    await assert.rejects(
+      call(
+        "health",
+        {},
+        sign("health", {}, randomUUID(), Math.floor(Date.now() / 1000) - 90),
+      ),
+      /invalid_rpc_signature/,
+    );
+    const signed = sign("health", {});
+    const health = await call("health", {}, signed);
+    assert.equal(health.publicTables, 13);
+    assert.equal(health.role, "upmo_api");
+    await assert.rejects(call("health", {}, signed), /rpc_replay/);
+    const co = "b0000000-0000-4000-8000-000000000001",
+      other = "b0000000-0000-4000-8000-000000000002",
+      owner = "b1000000-0000-4000-8000-000000000001",
+      member = "b1000000-0000-4000-8000-000000000002",
+      foreign = "b1000000-0000-4000-8000-000000000003";
+    await db.query(
+      "insert into public.companies(id,name) values($1,'A'),($2,'B')",
+      [co, other],
+    );
+    for (const [id, company, role] of [
+      [owner, co, "owner"],
+      [member, co, "member"],
+      [foreign, other, "owner"],
+    ]) {
+      await db.query("insert into auth.users(id) values($1)", [id]);
+      await db.query(
+        "insert into public.users(id,company_id,kagimo_id,name,email,role,invited) values($1,$2,$3,$3,$3,$4,false)",
+        [id, company, id, role],
+      );
+      await db.query(
+        "insert into private.identity_links(issuer,subject,user_id,verified_email) values($1,$2,$3,$2)",
+        ["https://www.kagimo.app", id, id],
+      );
+    }
+    const session = async (id) => {
+      const tokenHash = id.replaceAll("-", "") + "aa".repeat(16);
+      await call("session.create", {
+        issuer: "https://www.kagimo.app",
+        subject: id,
+        email: id,
+        tokenHash,
+        accessToken: "encrypted-test-only",
+        expiresMs: 600000,
+      });
+      return tokenHash;
+    };
+    const ownerToken = await session(owner),
+      memberToken = await session(member),
+      foreignToken = await session(foreign);
+    const { id: folderId } = await call("folder.create", {
+      tokenHash: ownerToken,
+      name: "Owner only",
+      kind: "owner",
+    });
+    const ownPage = await call("page.save", {
+      tokenHash: ownerToken,
+      folderId,
+      title: "Secret",
+      body: "Secret budget",
+    });
+    assert.equal(
+      (await call("workspace", { tokenHash: memberToken })).pages.length,
+      0,
+    );
+    assert.equal(
+      (await call("workspace", { tokenHash: foreignToken })).pages.length,
+      0,
+    );
+    await assert.rejects(
+      call("page.read", { tokenHash: memberToken, id: ownPage.id }),
+      /not_found/,
+    );
+    await assert.rejects(
+      call("page.save", {
+        tokenHash: memberToken,
+        id: ownPage.id,
+        version: 1,
+        title: "Overwrite",
+        body: "No",
+      }),
+      /version_conflict|row-level security/,
+    );
+    const { id: shared } = await call("folder.create", {
+      tokenHash: memberToken,
+      name: "Shared",
+      kind: "shared",
+    });
+    const page = await call("page.save", {
+      tokenHash: memberToken,
+      folderId: shared,
+      title: "Rule",
+      body: "Before",
+    });
+    await call("page.save", {
+      tokenHash: memberToken,
+      id: page.id,
+      version: 1,
+      title: "Rule",
+      body: "After",
+    });
+    await assert.rejects(
+      call("page.save", {
+        tokenHash: memberToken,
+        id: page.id,
+        version: 1,
+        title: "Rule",
+        body: "Stale",
+      }),
+      /version_conflict/,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int as n from public.page_versions where page_id=$1",
+          [page.id],
+        )
+      ).rows[0].n,
+      2,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int as n from public.access_logs where target=$1",
+          [page.id],
+        )
+      ).rows[0].n,
+      2,
+    );
+    const chunks = await call("question.sources", {
+      tokenHash: memberToken,
+      folderId: shared,
+    });
+    const answer = await call("question.save", {
+      tokenHash: memberToken,
+      question: "Rule",
+      sourceIds: chunks.map((c) => c.id),
+      answer: "FORGED",
+    });
+    assert.equal(answer.answer, "After [1]");
+    await assert.rejects(
+      call("question.save", {
+        tokenHash: memberToken,
+        question: "Secret",
+        sourceIds: (
+          await call("question.sources", { tokenHash: ownerToken, folderId })
+        ).map((c) => c.id),
+      }),
+      /source_changed/,
+    );
+    await assert.rejects(
+      call("member.role", {
+        tokenHash: memberToken,
+        id: member,
+        role: "owner",
+      }),
+      /owner_required/,
+    );
+    await call("member.role", {
+      tokenHash: ownerToken,
+      id: member,
+      role: "owner",
+    });
+    assert.equal(
+      (await call("workspace", { tokenHash: memberToken })).actor.role,
+      "owner",
+    );
+    await call("member.role", {
+      tokenHash: ownerToken,
+      id: member,
+      role: "member",
+    });
+    assert.equal(
+      (await call("workspace", { tokenHash: memberToken })).pages.length,
+      1,
+    );
+    // A failed audit INSERT must roll back the page, snapshot and source update together.
+    await db.exec(
+      "alter table public.access_logs add constraint reject_page_update check(action<>'pages.update') not valid",
+    );
+    await assert.rejects(
+      call("page.save", {
+        tokenHash: memberToken,
+        id: page.id,
+        version: 2,
+        title: "Rule",
+        body: "Must roll back",
+      }),
+      /reject_page_update/,
+    );
+    assert.equal(
+      (await db.query("select body from public.pages where id=$1", [page.id]))
+        .rows[0].body.text,
+      "After",
+    );
+    await db.exec(
+      "alter table public.access_logs drop constraint reject_page_update",
+    );
+    await call("session.logout", { tokenHash: memberToken });
+    await assert.rejects(
+      call("workspace", { tokenHash: memberToken }),
+      /session_expired/,
+    );
+    await db.query(
+      "update private.identity_links set enabled=false where user_id=$1",
+      [owner],
+    );
+    await assert.rejects(
+      call("workspace", { tokenHash: ownerToken }),
+      /access_revoked/,
+    );
+  } finally {
+    await db.close();
+  }
+});

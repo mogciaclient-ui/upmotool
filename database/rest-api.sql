@@ -1,0 +1,128 @@
+-- upmo ONLY. Password-free HTTPS RPC; execution role is NOT a table owner and cannot bypass RLS.
+begin;
+create extension if not exists pgcrypto with schema extensions;
+create role upmo_api nologin inherit nobypassrls;
+grant authenticated,upmo_runtime to upmo_api;
+grant upmo_api to postgres;
+grant usage on schema public,private,extensions to upmo_api;
+create table private.rpc_config(id boolean primary key default true check(id),signing_key bytea not null check(octet_length(signing_key)=32));
+create table private.rpc_nonces(id uuid primary key,created_at timestamptz not null default now());
+alter table private.rpc_config enable row level security;
+alter table private.rpc_nonces enable row level security;
+revoke all on private.rpc_config,private.rpc_nonces from public,anon,authenticated,upmo_runtime;
+grant select on private.rpc_config to upmo_api;
+grant select,insert,delete on private.rpc_nonces to upmo_api;
+create policy api_config on private.rpc_config for select to upmo_api using(true);
+create policy api_nonces on private.rpc_nonces for all to upmo_api using(true) with check(true);
+create function private.api_limit(input_key text,maximum int) returns void language plpgsql security invoker set search_path='' as $$
+declare n int;begin
+insert into private.rate_limits(key,expires_at) values(input_key,now()+interval '1 minute') on conflict(key) do update set hits=case when private.rate_limits.expires_at<now() then 1 else private.rate_limits.hits+1 end,expires_at=case when private.rate_limits.expires_at<now() then now()+interval '1 minute' else private.rate_limits.expires_at end returning hits into n;
+if n>maximum then raise exception 'rate_limit' using errcode='P0429';end if;
+end $$;
+revoke all on function private.api_limit(text,int) from public,anon,authenticated;
+grant execute on function private.api_limit(text,int) to upmo_api;
+create function public.upmo_rpc(p_operation text,p_payload text,p_timestamp bigint,p_nonce uuid,p_signature text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+ signing_key bytea;expected bytea;args jsonb;session_row private.sessions;actor record;result jsonb;page_row public.pages;folder_row public.folders;previous_body jsonb;source_rows jsonb;history_sources jsonb;answer_text text;selected_ids uuid[];found_count int;expires_ms int;
+begin
+ -- No claim supplied by an API caller is an identity. Only the signed session lookup sets it below.
+ perform set_config('request.jwt.claim.sub','',true);
+ perform set_config('request.jwt.claims','{}',true);
+ if p_operation is null or length(p_operation)>40 or p_payload is null or octet_length(p_payload)>256000 or p_nonce is null or p_timestamp is null or abs(extract(epoch from clock_timestamp())-p_timestamp)>60 or p_signature is null or p_signature!~'^[a-f0-9]{64}$' then raise exception 'invalid_rpc_signature' using errcode='42501';end if;
+ select c.signing_key into signing_key from private.rpc_config c where c.id;
+ if signing_key is null then raise exception 'rpc_not_configured' using errcode='P0503';end if;
+ expected:=extensions.hmac(convert_to(p_timestamp::text||E'\n'||p_nonce::text||E'\n'||p_operation||E'\n'||p_payload,'UTF8'),signing_key,'sha256');
+ -- Hash both values before equality; comparison timing cannot expose the expected MAC prefix.
+ if extensions.digest(decode(p_signature,'hex'),'sha256')<>extensions.digest(expected,'sha256') then raise exception 'invalid_rpc_signature' using errcode='42501';end if;
+ delete from private.rpc_nonces where created_at<now()-interval '2 minutes';
+ begin insert into private.rpc_nonces(id) values(p_nonce);exception when unique_violation then raise exception 'rpc_replay' using errcode='42501';end;
+ args:=p_payload::jsonb;
+ if jsonb_typeof(args)<>'object' then raise exception 'invalid_rpc_payload' using errcode='22023';end if;
+ if p_operation='health' then
+ return jsonb_build_object('status','connected','transport','supabase-https-rpc','project','gbbybciyupgadxfndwyy','role',current_user,'publicTables',(select count(*) from pg_tables where schemaname='public'),'rlsTables',(select count(*) from pg_tables where schemaname='public' and rowsecurity));
+ elsif p_operation='flow.create' then
+ perform private.api_limit('login:global',60);
+ delete from private.login_flows where expires_at<now() or browser_hash=args->>'previousBrowserHash';
+ insert into private.login_flows(browser_hash,state_hash,verifier,nonce) values(args->>'browserHash',args->>'stateHash',args->>'verifier',args->>'nonce');return '{}'::jsonb;
+ elsif p_operation='flow.consume' then
+ delete from private.login_flows where browser_hash=args->>'browserHash' and state_hash=args->>'stateHash' and expires_at>now() returning jsonb_build_object('verifier',verifier,'nonce',nonce) into result;
+ if result is null then raise exception 'expired_flow' using errcode='P0400';end if;return result;
+ elsif p_operation='auth.failure' then
+ perform private.api_limit('auth-failure:global',120);insert into private.auth_events(code) values(left(args->>'code',100));return '{}'::jsonb;
+ elsif p_operation='session.create' then
+ if args->>'issuer'<>'https://www.kagimo.app' then raise exception 'invalid_issuer' using errcode='42501';end if;
+ select * into actor from private.identity(args->>'issuer',args->>'subject',args->>'email');
+ if actor.id is null then raise exception 'not_invited' using errcode='P0403';end if;
+ expires_ms:=(args->>'expiresMs')::int;if expires_ms<1 or expires_ms>600000 then raise exception 'invalid_expiry' using errcode='22023';end if;
+ update private.sessions set revoked_at=now() where token_hash=args->>'previousHash' and revoked_at is null;
+ insert into private.sessions(token_hash,user_id,issuer,subject,email,access_token,expires_at) values(args->>'tokenHash',actor.id,args->>'issuer',args->>'subject',actor.email,args->>'accessToken',now()+expires_ms*interval '1 millisecond');
+ perform set_config('request.jwt.claim.sub',actor.id::text,true);perform private.record_access('login','kagimo');return jsonb_build_object('actor',to_jsonb(actor));
+ elsif p_operation='session.logout' then
+ update private.sessions set revoked_at=now() where token_hash=args->>'tokenHash' and revoked_at is null returning * into session_row;
+ if session_row.token_hash is not null then
+ select * into actor from private.identity(session_row.issuer,session_row.subject,session_row.email);
+ if actor.id is not null then perform set_config('request.jwt.claim.sub',actor.id::text,true);perform private.record_access('logout','upmo');else insert into private.auth_events(code) values('logout_revoked_identity');end if;
+ end if;return '{}'::jsonb;
+ end if;
+ -- Every data request revalidates session + current identity binding + current role.
+ select * into session_row from private.sessions where token_hash=args->>'tokenHash' and revoked_at is null and expires_at>now() and last_seen_at>now()-interval '15 minutes' for update;
+ if session_row.token_hash is null then raise exception 'session_expired' using errcode='P0401';end if;
+ select * into actor from private.identity(session_row.issuer,session_row.subject,session_row.email);
+ if actor.id is null then raise exception 'access_revoked' using errcode='P0401';end if;
+ perform private.api_limit('session:'||session_row.token_hash,120);
+ if p_operation='session.inspect' then return jsonb_build_object('actor',to_jsonb(actor),'subject',session_row.subject,'email',session_row.email,'accessToken',session_row.access_token);end if;
+ update private.sessions set last_seen_at=now() where token_hash=session_row.token_hash;
+ perform set_config('request.jwt.claim.sub',actor.id::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',actor.id,'role','authenticated')::text,true);
+ if p_operation='workspace' then
+ if actor.role='owner' and exists(select 1 from public.folders where kind='personal' and owner_id<>actor.id) then perform private.record_access('view','workspace:employee-personal-folders');end if;
+ return jsonb_build_object('actor',to_jsonb(actor),
+ 'folders',(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select id,name,kind,owner_id,parent_id,color from public.folders order by name limit 500)t),
+ 'files',(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select id,folder_id,name,kind,size_bytes,status,current_version,updated_at from public.files order by updated_at desc limit 200)t),
+ 'pages',(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select id,folder_id,title,current_version,updated_at from public.pages order by updated_at desc limit 200)t),
+ 'questions',(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select id,question,answer,sources,created_at from public.questions order by created_at desc limit 20)t),
+ 'members',(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select id,name,email,role,invited,last_login from public.users order by name limit 200)t),
+ 'logs',case when actor.role='owner' then(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select id,created_at,user_id,action,target,ip,device,attention from public.access_logs order by created_at desc limit 200)t) else '[]'::jsonb end);
+ elsif p_operation='folder.create' then
+ if args->>'kind' not in('personal','shared','owner') or length(btrim(args->>'name')) not between 1 and 120 then raise exception 'invalid_folder' using errcode='22023';end if;
+ insert into public.folders(company_id,name,kind,owner_id,parent_id) values(actor.company_id,args->>'name',args->>'kind',case when args->>'kind'='personal' then actor.id else null end,nullif(args->>'parentId','')::uuid) returning * into folder_row;return jsonb_build_object('id',folder_row.id);
+ elsif p_operation='page.read' then
+ select * into page_row from public.pages where id=(args->>'id')::uuid;if page_row.id is null then raise exception 'not_found' using errcode='P0404';end if;
+ perform private.record_access('view',page_row.id::text);
+ return jsonb_build_object('page',to_jsonb(page_row),'versions',(select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select version,updated_at,updated_by from public.page_versions where page_id=page_row.id order by version desc limit 50)t));
+ elsif p_operation='page.save' then
+ if length(btrim(args->>'title')) not between 1 and 200 or length(btrim(args->>'body')) not between 1 and 100000 then raise exception 'invalid_page' using errcode='22023';end if;
+ if nullif(args->>'id','') is null then
+ insert into public.pages(company_id,folder_id,title,body,updated_by) values(actor.company_id,(args->>'folderId')::uuid,args->>'title',jsonb_build_object('text',args->>'body'),actor.id) returning * into page_row;
+ else
+ update public.pages set title=args->>'title',body=jsonb_build_object('text',args->>'body'),updated_by=actor.id where id=(args->>'id')::uuid and current_version=(args->>'version')::int returning * into page_row;
+ if page_row.id is null then raise exception 'version_conflict' using errcode='P0409';end if;
+ end if;return jsonb_build_object('id',page_row.id,'current_version',page_row.current_version);
+ elsif p_operation='page.restore' then
+ select body into previous_body from public.page_versions where page_id=(args->>'id')::uuid and version=(args->>'version')::int;if previous_body is null then raise exception 'not_found' using errcode='P0404';end if;
+ update public.pages set body=previous_body,updated_by=actor.id where id=(args->>'id')::uuid and current_version=(args->>'expectedVersion')::int returning * into page_row;
+ if page_row.id is null then raise exception 'version_conflict' using errcode='P0409';end if;return jsonb_build_object('id',page_row.id,'current_version',page_row.current_version);
+ elsif p_operation='question.sources' then
+ return (select coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) from(select c.id,c.body,c.page_number,c.page_id,c.file_id,coalesce(p.title,f.name) as name,fo.name as folder from public.file_chunks c left join public.pages p on p.id=c.page_id left join public.files f on f.id=c.file_id join public.folders fo on fo.id=coalesce(p.folder_id,f.folder_id) where(nullif(args->>'folderId','') is null or fo.id=(args->>'folderId')::uuid) order by c.id limit 1000)t);
+ elsif p_operation='question.save' then
+ if length(btrim(args->>'question')) not between 1 and 2000 or jsonb_typeof(args->'sourceIds')<>'array' or jsonb_array_length(args->'sourceIds')>3 then raise exception 'invalid_question' using errcode='22023';end if;
+ select array_agg(value::uuid) into selected_ids from jsonb_array_elements_text(args->'sourceIds');
+ select count(*) into found_count from public.file_chunks where id=any(selected_ids);
+ if found_count<>coalesce(cardinality(selected_ids),0) then raise exception 'source_changed' using errcode='P0409';end if;
+ select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'body',c.body,'name',coalesce(p.title,f.name),'file_id',c.file_id,'page_id',c.page_id,'page_number',c.page_number) order by s.ord),'[]'::jsonb),coalesce(jsonb_agg(jsonb_build_object('id',c.id,'fileId',c.file_id,'pageId',c.page_id,'pageNumber',c.page_number,'name',coalesce(p.title,f.name),'excerpt',c.body) order by s.ord),'[]'::jsonb),coalesce(string_agg(c.body||' ['||s.ord||']',E'\n\n' order by s.ord),'閲覧できる資料に答えは見つかりませんでした。') into source_rows,history_sources,answer_text from unnest(selected_ids) with ordinality s(id,ord) join public.file_chunks c on c.id=s.id left join public.pages p on p.id=c.page_id left join public.files f on f.id=c.file_id;
+ insert into public.questions(company_id,user_id,question,answer,sources) values(actor.company_id,actor.id,args->>'question',answer_text,history_sources) returning jsonb_build_object('id',id,'question',question,'answer',answer,'sources',source_rows,'mode','extractive') into result;return result;
+ elsif p_operation='member.role' then
+ perform private.upmo_change_role((args->>'id')::uuid,args->>'role');return jsonb_build_object('ok',true);
+ else raise exception 'unsupported_action' using errcode='22023';
+ end if;
+end $$;
+-- The function owner inherits only runtime and authenticated permissions. RLS remains in force.
+grant create on schema public to upmo_api;
+alter function public.upmo_rpc(text,text,bigint,uuid,text) owner to upmo_api;
+revoke create on schema public from upmo_api;
+revoke all on function public.upmo_rpc(text,text,bigint,uuid,text) from public,anon,authenticated;
+grant execute on function public.upmo_rpc(text,text,bigint,uuid,text) to anon;
+-- Row predicates allow INSERT ... RETURNING without re-reading the new folder from a STABLE helper.
+alter policy folders_read on public.folders using(company_id=(select private.company()) and ((select private.is_owner()) or kind='shared' or (kind='personal' and owner_id=(select auth.uid()))));
+notify pgrst,'reload schema';
+commit;

@@ -1,0 +1,74 @@
+diff --git a/src/app/api/[...path]/route.ts b/src/app/api/[...path]/route.ts
+--- a/src/app/api/[...path]/route.ts
++++ b/src/app/api/[...path]/route.ts
+@@ -1,3 +1,4 @@
++import {recordLoginQrReuseReport} from '@/lib/qr-reuse-report';
+ import {upmoInteraction,upmoAccess,bindUpmoSession} from '@/lib/upmo-identity';
+ import {milqaInteraction,milqaAccess,bindMilqaSession} from '@/lib/milqa-identity';
+ import {signalAccess} from '@/lib/signal-access';
+@@ -325,7 +326,8 @@
+    userId=i.user_id;organizationId=i.organization_id;target=`invitation:${i.id}`;
+   }
+   await rateLimit(`security-report-target:${target}`,1,3600);
+-  await audit('security.qr_reuse_reported',userId,target,organizationId,req);
++  if(body.context==='login')await recordLoginQrReuseReport(id(body.id),ip(req),ua);
++  else await audit('security.qr_reuse_reported',userId,target,organizationId,req);
+   await queueSecurityNotice(userId,'使用済みのQRについて、心当たりがないとの報告がありました');
+   return json({ok:true});
+  }
+diff --git a/src/lib/qr-reuse-report.ts b/src/lib/qr-reuse-report.ts
+new file mode 100644
+--- /dev/null
++++ b/src/lib/qr-reuse-report.ts
+@@ -0,0 +1,16 @@
++import {query} from './db';
++type DB={query:(sql:string,values?:unknown[])=>Promise<{rows:any[];rowCount:number|null}>};
++// The QR secret/status is validated by the caller. Derive scope from the stored
++// login request, never a browser-supplied company or an arbitrary first membership.
++// Ambiguous multi-company events remain personal, as do events without membership.
++export async function recordLoginQrReuseReport(requestId:string,ip:string,userAgent:string,db:DB={query}){
++ const result=await db.query(`INSERT INTO audit_logs(action,user_id,target,organization_id,ip,user_agent)
++ SELECT 'security.qr_reuse_reported',l.user_id,'login:'||l.id,
++  (SELECT CASE WHEN count(DISTINCT o.id)=1 THEN min(o.id::text)::uuid ELSE NULL END
++   FROM memberships m JOIN organizations o ON o.id=m.organization_id
++   JOIN product_roles p ON p.membership_id=m.id AND p.product=l.product_id
++   WHERE m.user_id=l.user_id AND m.status='active' AND o.status='active'),$2,$3
++ FROM login_requests l WHERE l.id=$1 AND l.status IN ('approved','completed') AND l.user_id IS NOT NULL
++ RETURNING id`,[requestId,ip,userAgent]);
++ if(result.rowCount!==1)throw Error('Used login QR is no longer available');
++}
+diff --git a/tests/qr-reuse-report.test.ts b/tests/qr-reuse-report.test.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/qr-reuse-report.test.ts
+@@ -0,0 +1,30 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFile} from 'node:fs/promises';
++import {PGlite} from '@electric-sql/pglite';
++import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';
++import {recordLoginQrReuseReport} from '../src/lib/qr-reuse-report';
++test('used QR reports get only an unambiguous company for the stored product, preserving personal and other-company isolation',async()=>{
++ const db=new PGlite('memory://',{extensions:{pgcrypto}});
++ try{
++  await db.exec(await readFile('db/001-init.sql','utf8'));
++  await db.exec("INSERT INTO products(id,name,client_id) VALUES('other','Other','other')");
++  const user=(await db.query<{id:string}>("INSERT INTO users(name,email) VALUES('report user','report@example.invalid') RETURNING id")).rows[0].id;
++  const memberships:{id:string;org:string}[]=[];
++  for(const name of ['A','B']){
++   const org=(await db.query<{id:string}>('INSERT INTO organizations(name) VALUES($1) RETURNING id',[name])).rows[0].id;
++   const member=(await db.query<{id:string}>('INSERT INTO memberships(user_id,organization_id) VALUES($1,$2) RETURNING id',[user,org])).rows[0].id;
++   memberships.push({id:member,org});
++  }
++  await db.query("INSERT INTO product_roles(membership_id,product,role) VALUES($1,'signal','viewer'),($2,'other','owner')",memberships.map(m=>m.id));
++  const request=(await db.query<{id:string}>("INSERT INTO login_requests(product_id,qr_secret_hash,browser_secret_hash,number,candidates,status,user_id) VALUES('signal','qr','browser',42,'[12,42,65]','completed',$1) RETURNING id",[user])).rows[0].id;
++  async function report(){await recordLoginQrReuseReport(request,'127.0.0.1','test',db as any);return (await db.query<{organization_id:string|null}>("SELECT organization_id FROM audit_logs ORDER BY id DESC LIMIT 1")).rows[0].organization_id;}
++  assert.equal(await report(),memberships[0].org,'unrelated product membership does not hide the correct company');
++  assert.equal((await db.query('SELECT 1 FROM audit_logs WHERE organization_id=$1',[memberships[1].org])).rows.length,0,'other company cannot see this report');
++  await db.query("INSERT INTO product_roles(membership_id,product,role) VALUES($1,'signal','viewer')",[memberships[1].id]);
++  assert.equal(await report(),null,'multiple eligible companies must not be guessed or broadcast to');
++  await db.query("UPDATE memberships SET status='suspended' WHERE id=$1",[memberships[1].id]);assert.equal(await report(),memberships[0].org);
++  await db.query("UPDATE organizations SET status='suspended' WHERE id=$1",[memberships[0].org]);assert.equal(await report(),null);
++  await db.query("UPDATE login_requests SET status='pending' WHERE id=$1",[request]);await assert.rejects(report());
++ }finally{await db.close();}
++});

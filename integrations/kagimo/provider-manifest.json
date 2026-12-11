@@ -1,0 +1,80 @@
+{
+  "baseCommit": "3e623581f1655f5b4a17998bcf541ff2c07814a1",
+  "files": [
+    {
+      "path": "src/lib/upmo-identity.ts",
+      "before": null,
+      "after": "c135e5790337ca50e172b7962e82c10fc2a1d9098002943326d258957ab6d3c0"
+    },
+    {
+      "path": "src/lib/upmo-registration.ts",
+      "before": null,
+      "after": "41c1e870316bd02140bfa4ee68cf3b13be2ee29c32e0c0ce0c10e6926ccd0c6a"
+    },
+    {
+      "path": "src/lib/oidc.ts",
+      "before": "360c9303bed07a5938f5e19a83a666a3c961ed5147176354a763966caedc3be5",
+      "after": "f5d3a6d5545b8f40ff2082fbf019a9844be43f5b6d35383908fa9334c4b9abde"
+    },
+    {
+      "path": "src/lib/oidc-handler.ts",
+      "before": "1ad2ad1bdc844e60421a452806afc485940c0bc6cfb367b353d31e11818c9b81",
+      "after": "5630f27dc66148a5eceb96c44c639571fea9bee6fd4361b0897ebefdac23dbbe"
+    },
+    {
+      "path": "src/lib/production-readiness.ts",
+      "before": "0c1920e2ea556566c442ff579180923825df988bffa746d41cc123365f400636",
+      "after": "b5b18c0a22b2d692e458a607d470bb7fa61d57ffa1f804b7f9037bcca8e1b635"
+    },
+    {
+      "path": "src/app/api/[...path]/route.ts",
+      "before": "fb82d6788844e9878be48c424eb305cd67e6f0decd3de02d8032f95440f6472e",
+      "after": "75cbb2109803797186b6b1893ac81e78145525de818297f388d2c3c11556e3c3"
+    },
+    {
+      "path": "db/011-upmo-identity.sql",
+      "before": null,
+      "after": "20364fac6d10270d3d13bb335b96eae23817d0f86efb28b7c7c605e172a4ccb1"
+    },
+    {
+      "path": "infra/supabase/upmo-runtime.sql",
+      "before": null,
+      "after": "466e8726c6648cbdae32723829d70ddea92e5e59a6fe48ab040b75524520b708"
+    },
+    {
+      "path": "scripts/register-upmo-oidc.ts",
+      "before": null,
+      "after": "eb4c628d89c3a975b5a0c31f3d7092147739a6370da9d3e61093f8b093200017"
+    },
+    {
+      "path": "tests/upmo-identity.test.ts",
+      "before": null,
+      "after": "d497ddf92abc7f00d4064facdd24877f4165c9d2aff0e4ec38ca8fbdaf43d782"
+    },
+    {
+      "path": "tests/upmo-oidc-flow.test.ts",
+      "before": null,
+      "after": "c2b4edfcd52520a5bae99040edd6d8e650aad777e2f6999fe853e6339f0ea2bd"
+    },
+    {
+      "path": "tests/seed-upmo.ts",
+      "before": null,
+      "after": "5f1a8b104b01db40dc6b2e0c7db0641148c97a94ecf7cf4db1c1f2b5fc8ad047"
+    },
+    {
+      "path": "tests/upmo-e2e/upmo-login.spec.ts",
+      "before": null,
+      "after": "53a7cc740b27c51e3fb73ce706a1f3b9cb83e356f873174c835766f769dfa263"
+    },
+    {
+      "path": "playwright.upmo.config.ts",
+      "before": null,
+      "after": "6a9955f1a5c034e0f087591cd2a05bb5e83deedf598dd66a27ca5a3ec457d839"
+    },
+    {
+      "path": "integrations/upmo/README.md",
+      "before": null,
+      "after": "cc860456ba00cd87439a9506bc864ae8261820b5de1c04566560f57ae5656763"
+    }
+  ]
+}

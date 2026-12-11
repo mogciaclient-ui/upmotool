@@ -1,0 +1,130 @@
+import { test, expect } from "@playwright/test";
+const actor = {
+  id: "20000000-0000-4000-8000-000000000001",
+  name: "試験利用者",
+  email: "test@example.invalid",
+  role: "owner",
+};
+const folder = {
+  id: "30000000-0000-4000-8000-000000000001",
+  name: "試験共有",
+  kind: "shared",
+  owner_id: null,
+};
+const workspace = {
+  actor,
+  folders: [folder],
+  files: [],
+  pages: [],
+  questions: [],
+  members: [actor],
+  logs: [],
+};
+test("未認証のDB/APIアクセスを拒否する", async ({ request }) => {
+  expect((await request.get("/api/workspace")).status()).toBe(401);
+  expect((await request.get("/api/auth/me")).status()).toBe(401);
+  const response = await request.post("/api/auth/login", {
+    headers: { Origin: "http://127.0.0.1:3211" },
+    data: {},
+  });
+  expect(response.status()).toBe(503);
+  expect(await response.text()).not.toContain("access_token");
+});
+test("本番画面はデモデータや権限切替を表示しない", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "ログイン" })).toBeVisible();
+  await expect(page.getByLabel("デモ権限")).toHaveCount(0);
+  await expect(page.getByText("就業規則_2026年版.pdf")).toHaveCount(0);
+  await page.getByRole("button", { name: "kagimo.でログイン" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "設定が必要" }),
+  ).toContainText("設定が必要");
+});
+test("接続画面の保存・競合表示（API応答をモック）", async ({ page }) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: workspace }),
+  );
+  let conflict = false;
+  let saved: Record<string, unknown> | undefined;
+  await page.route("**/api/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === "page.save") {
+      saved = input;
+      if (conflict)
+        return route.fulfill({
+          status: 409,
+          json: { error: "他の人が更新しています" },
+        });
+      return route.fulfill({ json: { id: "p1", current_version: 1 } });
+    }
+    if (input.action === "page.read")
+      return route.fulfill({
+        json: {
+          page: {
+            id: "p1",
+            folder_id: folder.id,
+            title: saved?.title,
+            body: { text: saved?.body },
+            current_version: 1,
+          },
+          versions: [{ version: 1, updated_at: "2026-12-10T03:00:00Z" }],
+        },
+      });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ナレッジページ", exact: true })
+    .click();
+  await page.getByLabel("ページタイトル").fill("試験手順");
+  await page.getByLabel("ページ本文").fill("試験の本文です");
+  await page.getByRole("button", { name: "保存する", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("監査ログ");
+  expect(saved?.folderId).toBe(folder.id);
+  expect(saved).not.toHaveProperty("company_id");
+  expect(saved).not.toHaveProperty("updated_by");
+  conflict = true;
+  await page.getByRole("button", { name: "保存する", exact: true }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "他の人が更新" }),
+  ).toContainText("他の人が更新");
+});
+
+test("接続画面の全ページがPC・スマホで収まり、管理画面は未接続状態を保つ", async ({
+  page,
+}) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: workspace }),
+  );
+  for (const width of [1500, 700, 390, 320]) {
+    await page.setViewportSize({ width, height: 960 });
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: "ナレッジ検索", exact: true }),
+    ).toBeVisible();
+    for (const [name, title] of [
+      ["ナレッジ検索", "ナレッジ検索"],
+      ["試験共有", "ファイル・フォルダ"],
+      ["ナレッジページ", "ナレッジページ"],
+      ["バックアップ", "バックアップ"],
+      ["脆弱性診断", "脆弱性診断"],
+      ["アクセスログ", "アクセスログ"],
+      ["権限設定", "権限設定"],
+    ]) {
+      if (width <= 760)
+        await page.getByRole("button", { name: "メニューを開く" }).click();
+      await page
+        .locator(".sidebar")
+        .getByRole("button", { name, exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: title, exact: true, level: 1 }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      if (name === "バックアップ" || name === "脆弱性診断")
+        await expect(page.getByRole("main")).toContainText("未接続");
+    }
+  }
+});
