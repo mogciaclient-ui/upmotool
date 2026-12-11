@@ -1,4 +1,5 @@
 import "server-only";
+import { PRODUCTION_ORIGIN } from "../site";
 export class AppError extends Error {
   constructor(
     public status: number,
@@ -17,7 +18,9 @@ export function mode() {
       : "demo";
 }
 export function settings() {
-  const origin = process.env.UPMO_APP_ORIGIN;
+  const origin =
+    process.env.UPMO_APP_ORIGIN ??
+    (process.env.NODE_ENV === "production" ? PRODUCTION_ORIGIN : undefined);
   const apiUrl = process.env.UPMO_SUPABASE_URL;
   const publishableKey = process.env.UPMO_SUPABASE_PUBLISHABLE_KEY;
   const key = process.env.UPMO_SESSION_KEY;

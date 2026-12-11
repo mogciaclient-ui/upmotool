@@ -11,8 +11,7 @@
 }
 body {
   margin: 0;
-  font-family:
-    Arial, "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, sans-serif;
+  font-family: var(--font-space-grotesk), var(--font-noto-sans-jp), sans-serif;
   color: var(--ink);
   background: var(--bg);
   font-size: 13px;
@@ -3030,4 +3029,14 @@ td select {
   .workspace-screen .stats h2 {
     overflow-wrap: anywhere;
   }
+}
+
+/* Latin letters and digits use Space Grotesk; Japanese glyphs fall back to Noto Sans JP. */
+.stats h2,
+.count,
+.number,
+.source-number,
+.signin-steps li > span,
+table {
+  font-variant-numeric: tabular-nums;
 }

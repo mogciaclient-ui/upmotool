@@ -99,3 +99,32 @@ test("API endpoint cannot use HTTP or alter the project endpoint", () => {
   process.env.UPMO_SUPABASE_URL = "http://" + PROJECT + ".supabase.co";
   assert.throws(() => settings(), /upmo専用/);
 });
+
+test("production defaults to the confirmed upmo URL while kagimo login remains gated", () => {
+  env();
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousOrigin = process.env.UPMO_APP_ORIGIN;
+  try {
+    Object.assign(process.env, {
+      NODE_ENV: "production",
+      UPMO_KAGIMO_ENABLED: "0",
+      UPMO_KAGIMO_CLIENT_ID: "upmo",
+    });
+    delete process.env.UPMO_APP_ORIGIN;
+    assert.equal(settings().origin, "https://www.upmotool.me");
+    assert.equal(settings().secure, true);
+    assert.throws(() => oidcSettings(), /専用クライアント/);
+    process.env.UPMO_KAGIMO_ENABLED = "1";
+    assert.equal(
+      oidcSettings().callback,
+      "https://www.upmotool.me/api/auth/callback",
+    );
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousOrigin === undefined) delete process.env.UPMO_APP_ORIGIN;
+    else process.env.UPMO_APP_ORIGIN = previousOrigin;
+    delete process.env.UPMO_KAGIMO_ENABLED;
+    delete process.env.UPMO_KAGIMO_CLIENT_ID;
+  }
+});

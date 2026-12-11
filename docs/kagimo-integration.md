@@ -1,3 +1,5 @@
+> 2026-12-11更新：本番URLはユーザー指定の `https://www.upmotool.me/` に確定。kagimo.の専用callbackは `https://www.upmotool.me/api/auth/callback`。本番クライアント登録・配備・有効化はまだ行っていません。以下の「公開URL未確定」は当時の履歴です。
+
 # kagimo.連携の現在地（2026-12-10）
 
 upmo専用のprovider実装・登録スクリプト・QR/パスキー経路をkagimoローカルソースへ追加済み。本番の公開URLは後で決めるとのユーザー指示により、本番登録/配備/有効化は保留しています。検証結果・既知の既存試験失敗・次の手順は [integrations/kagimo/README.md](../integrations/kagimo/README.md) を参照。upmo専用Free構成と既存ツールの設定は維持しています。

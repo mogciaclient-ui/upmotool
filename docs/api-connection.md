@@ -50,6 +50,6 @@ UPMO_SUPABASE_URL、UPMO_SUPABASE_PUBLISHABLE_KEY、UPMO_SESSION_KEYを.env.loca
 
 ## 未完了の認証連携
 
-kagimo consumer、PKCE/state/nonce/署名検証、upmo独立セッションは実装済み。続く作業でkagimo側にもupmo専用クライアント・QR/product分岐をローカル実装済みです。本番公開URLは後で決めるとの指示により、本番登録・配備・実利用者のID紐付けはまだ行っていません。既存Signal/milqaの鍵やクライアントを流用せず、別途回帰確認後に有効化します。UPMO_KAGIMO_ENABLED=0を維持しています。
+kagimo consumer、PKCE/state/nonce/署名検証、upmo独立セッションは実装済み。続く作業でkagimo側にもupmo専用クライアント・QR/product分岐をローカル実装済みです。本番公開URLは2026-12-11に `https://www.upmotool.me/` へ確定しました。本番クライアント登録・配備・実利用者のID紐付けはまだ行っていません。既存Signal/milqaの鍵やクライアントを流用せず、別途回帰確認後に有効化します。UPMO_KAGIMO_ENABLED=0を維持しています。
 
 ファイル取込、LLM生成、招待メール、GCP定期処理も未接続。API接続成功と、実kagimoログインから画面保存までの受入完了を混同しないでください。
