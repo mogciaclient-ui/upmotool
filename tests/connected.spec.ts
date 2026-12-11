@@ -233,3 +233,28 @@ test("資料アップロードの成功とページ付き参照元（有料API�
     page.getByRole("link", { name: "原本をダウンロード" }),
   ).toHaveAttribute("href", "/api/files/f1");
 });
+
+test("セッション確認中にログイン画面を挟まずツールを開く", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/workspace", async (route) => {
+    await gate;
+    await route.fulfill({ json: workspace });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText(
+    "ワークスペースを開いています",
+  );
+  await expect(
+    page.getByRole("heading", { name: "ログイン", exact: true }),
+  ).toHaveCount(0);
+  release();
+  await expect(
+    page.getByRole("heading", { name: "ナレッジ検索", exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "ログイン", exact: true }),
+  ).toHaveCount(0);
+});

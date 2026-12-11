@@ -103,6 +103,7 @@ async function api(path: string, body?: unknown) {
 export default function ConnectedWorkspace() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [error, setError] = useState(""),
+    [checkingSession, setCheckingSession] = useState(true),
     [busy, setBusy] = useState(false),
     [view, setView] = useState("search"),
     [menu, setMenu] = useState(false),
@@ -127,9 +128,17 @@ export default function ConnectedWorkspace() {
     );
   };
   useEffect(() => {
-    refresh().catch((e) => {
-      if (e.status !== 401) setError(e.message);
-    });
+    let active = true;
+    refresh()
+      .catch((e) => {
+        if (active && e.status !== 401) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -181,6 +190,24 @@ export default function ConnectedWorkspace() {
         ]
       : []),
   ];
+  if (checkingSession)
+    return (
+      <main
+        aria-busy="true"
+        style={{
+          minHeight: "100dvh",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 24,
+          background: "#f7f9fd",
+        }}
+      >
+        <Brand />
+        <p role="status">ワークスペースを開いています…</p>
+      </main>
+    );
   if (!workspace)
     return (
       <LoginScreen
