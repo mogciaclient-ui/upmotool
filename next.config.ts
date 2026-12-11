@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
   devIndicators: false,
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   distDir: process.env.UPMO_DIST_DIR ?? ".next",
   async headers() {
     return [
