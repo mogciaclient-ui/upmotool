@@ -120,8 +120,9 @@ test("production defaults to the confirmed upmo URL while kagimo login remains g
       "https://www.upmotool.me/api/auth/callback",
     );
   } finally {
-    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousNodeEnv === undefined)
+      Reflect.deleteProperty(process.env, "NODE_ENV");
+    else Object.assign(process.env, { NODE_ENV: previousNodeEnv });
     if (previousOrigin === undefined) delete process.env.UPMO_APP_ORIGIN;
     else process.env.UPMO_APP_ORIGIN = previousOrigin;
     delete process.env.UPMO_KAGIMO_ENABLED;
