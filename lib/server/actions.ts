@@ -72,6 +72,7 @@ export async function executeAction(
         const reserved = await call<{ id: string }>("question.ai.reserve", {
           question,
           sourceIds: sources.map((s) => s.id),
+          verificationKey: config.verificationKey ?? null,
         });
         const generated = await generateAnswer(
           question,

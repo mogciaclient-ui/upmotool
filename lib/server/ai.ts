@@ -16,7 +16,17 @@ export function aiSettings() {
       "ai_key_required",
       "OpenAIのAPIキーを.env.localに設定してください",
     );
-  return { key };
+  const verificationKey = process.env.UPMO_AI_VERIFICATION_KEY;
+  if (
+    (process.env.VERCEL_ENV === "preview" && !verificationKey) ||
+    (verificationKey && !/^[a-z0-9-]{16,100}$/.test(verificationKey))
+  )
+    throw new AppError(
+      503,
+      "ai_verification_required",
+      "検証用AIの利用枠を設定してください",
+    );
+  return { key, verificationKey };
 }
 const instructions = `あなたはupmoの社内資料アシスタントです。日本語で簡潔に回答してください。
 回答の事実は今回渡す資料だけに基づき、各説明の末尾に参照番号[1]の形式を付けてください。
@@ -46,7 +56,10 @@ export function generationRequest(
     reasoning: { effort: "none" },
     store: false,
   };
-  if (Buffer.byteLength(JSON.stringify(request), "utf8") > 32000)
+  if (
+    Buffer.byteLength(JSON.stringify(request), "utf8") >
+    (process.env.UPMO_AI_VERIFICATION_KEY ? 8000 : 32000)
+  )
     throw new AppError(
       400,
       "ai_context_limit",

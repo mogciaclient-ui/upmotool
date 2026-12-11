@@ -56,6 +56,12 @@ async function initialize() {
   await db.exec(
     await readFile(new URL("../database/ai-api.sql", import.meta.url), "utf8"),
   );
+  await db.exec(
+    await readFile(
+      new URL("../database/ai-verification-budget.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   await db.query("insert into private.rpc_config(signing_key) values($1)", [
     key,
   ]);
@@ -243,6 +249,7 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
     const reserved = await call("question.ai.reserve", {
       tokenHash: memberToken,
       question: "期限は？",
+      verificationKey: "test-preview-verification-20261211",
       sourceIds: chunks.map((c) => c.id),
     });
     const aiArgs = {
@@ -277,6 +284,7 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
     const stale = await call("question.ai.reserve", {
       tokenHash: memberToken,
       question: "期限は？",
+      verificationKey: "test-preview-verification-20261211",
       sourceIds: chunks.map((c) => c.id),
     });
     await call("page.save", {
@@ -289,6 +297,20 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
     await assert.rejects(
       call("question.ai.save", { ...aiArgs, requestId: stale.id }),
       /source_changed/,
+    );
+    await assert.rejects(
+      call("question.ai.reserve", {
+        tokenHash: ownerToken,
+        question: "Rule",
+        sourceIds: (
+          await call("question.sources", {
+            tokenHash: ownerToken,
+            folderId: shared,
+          })
+        ).map((c) => c.id),
+        verificationKey: "test-preview-verification-20261211",
+      }),
+      /ai_verification_limit/,
     );
     // A private reservation never grants anonymous or member table access.
     await db.exec("set role anon");
