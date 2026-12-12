@@ -1,172 +1,81 @@
 "use client";
-import {NativeKagimoLogin} from "./native-kagimo-login";
-import { ArrowUpRight, KeyRound, LoaderCircle, QrCode } from "lucide-react";
+import { NativeKagimoLogin } from "./native-kagimo-login";
 
-function KnowledgeArt() {
+function Robot({ className }: { className?: string }) {
   return (
     <svg
-      className="signin-illustration"
-      viewBox="0 0 340 260"
+      className={className}
+      viewBox="0 0 80 80"
       fill="none"
       aria-hidden="true"
     >
-      <path
-        d="M25 109a23 23 0 0 1 23-23h60l19 21h119a23 23 0 0 1 23 23v97a23 23 0 0 1-23 23H48a23 23 0 0 1-23-23Z"
-        fill="white"
-        fillOpacity=".14"
+      <path d="M40 12v12" stroke="currentColor" strokeWidth="4" />
+      <rect
+        x="15"
+        y="25"
+        width="50"
+        height="36"
+        rx="12"
+        stroke="currentColor"
+        strokeWidth="4"
       />
-      <path
-        d="M25 128a21 21 0 0 1 21-21h202a21 21 0 0 1 21 21v8H25Z"
-        fill="white"
-        fillOpacity=".18"
-      />
-      <g transform="rotate(-7 133 122)">
-        <rect x="75" y="35" width="126" height="155" rx="13" fill="white" />
-        <path
-          d="M99 73h73M99 97h59M99 121h73M99 145h45"
-          stroke="#91B5EA"
-          strokeWidth="8"
-          strokeLinecap="round"
-        />
-      </g>
-      <circle
-        cx="249"
-        cy="153"
-        r="43"
-        fill="#004AAD"
-        stroke="white"
-        strokeWidth="13"
-      />
-      <circle cx="249" cy="153" r="27" fill="white" />
-      <path d="m277 185 24 25" stroke="#004AAD" strokeWidth="18" />
-      <path d="m276 184 24 25" stroke="white" strokeWidth="11" />
-      <path d="m317 47 6 16 16 6-16 6-6 16-6-16-16-6 16-6Z" fill="#FFCA45" />
-      <path d="m20 31 5 14 14 5-14 5-5 14-5-14-14-5 14-5Z" fill="#91B5EA" />
-      <circle cx="13" cy="62" r="7" fill="#FFCA45" />
+      <path d="M29 41h4v4h-4zM47 41h4v4h-4z" fill="currentColor" />
     </svg>
   );
 }
-
 export function LoginScreen({
-  busy,
   error,
   onLogin,
+  preview = false,
 }: {
   busy: boolean;
   error: string;
   onLogin: () => void;
+  preview?: boolean;
 }) {
   return (
-    <main className="signin-page">
+    <main className="signin-page signin-tabs-page">
       <section className="signin-hero" aria-label="upmoについて">
         <a className="signin-brand" href="/" aria-label="upmo ホーム">
-          <svg viewBox="0 0 50 60" fill="none" aria-hidden="true">
-            <path
-              d="m16 16-4-10M34 16l4-10"
-              stroke="currentColor"
-              strokeWidth="3"
-            />
-            <circle cx="12" cy="5" r="3.5" fill="currentColor" />
-            <circle cx="38" cy="5" r="3.5" fill="currentColor" />
-            <rect
-              x="2"
-              y="16"
-              width="46"
-              height="31"
-              rx="9"
-              fill="currentColor"
-            />
-            <rect x="10" y="24" width="30" height="15" rx="3" fill="#004AAD" />
-            <circle cx="19" cy="31" r="2.5" fill="white" />
-            <circle cx="32" cy="31" r="2.5" fill="white" />
-            <path
-              d="M18 49h14M22 55h6"
-              stroke="currentColor"
-              strokeWidth="4"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span>upmo</span>
+          <Robot />
+          <span>
+            upmo<span className="signin-brand-dot">.</span>
+          </span>
         </a>
-        <span className="signin-spark signin-spark-one" aria-hidden="true" />
-        <span className="signin-spark signin-spark-two" aria-hidden="true" />
         <div className="signin-hero-content">
-          <KnowledgeArt />
+          <div className="signin-robot-art" aria-hidden="true">
+            <div className="signin-robot-disc">
+              <Robot />
+            </div>
+            <span className="robot-spark robot-spark-one">✦</span>
+            <span className="robot-spark robot-spark-two">✦</span>
+            <span className="robot-spark robot-spark-three">✦</span>
+          </div>
           <h1>
             社内の情報を、
             <br />
-            AIで一元化。
+            AIで一元化<span>。</span>
           </h1>
-          <p>
-            PDFやマニュアルなど社内の資料をAIが理解し、
-            <br className="signin-desktop-break" />
-            チャットで必要な答えをすぐ引き出せます。
-          </p>
         </div>
-        <ul className="signin-benefits" aria-label="upmoの特徴">
-          <li>社内資料を一元管理</li>
-          <li>権限に応じて共有</li>
-          <li>参照元がわかる回答</li>
-        </ul>
+        <small className="signin-copyright">© MOGCIA Inc.</small>
       </section>
-      <section className="signin-panel" aria-labelledby="signin-title">
+      <section className="signin-panel" aria-label="ログイン方法">
         <div className="signin-card">
-          <div className="signin-heading">
-            <h2 id="signin-title">ログイン</h2>
-            <p>kagimo. で本人確認してログインしてください</p>
-          </div>
-          <div className="signin-action-area">
-            <span className="signin-action-spark" aria-hidden="true" />
-            <div className="signin-qr-symbol" aria-hidden="true">
-              <QrCode size={66} strokeWidth={1.6} />
-              <span>
-                <KeyRound size={18} />
-              </span>
-            </div>
-            <p className="signin-action-caption">
-              スマホのパスキーで、安全に。
-            </p>
-            <NativeKagimoLogin endpoint="/api/auth/native" buttonClass="signin-submit"/>
-          </div>
+          <NativeKagimoLogin
+            endpoint="/api/auth/native"
+            buttonClass="signin-submit"
+            preview={preview}
+          />
           {error && (
             <p className="signin-error" role="alert">
               {error}
             </p>
           )}
-          <ol className="signin-steps">
-            <li>
-              <span>1</span>
-              <div>
-                <strong>この画面でログイン方法を選ぶ</strong>
-                <p>スマホのQR、またはPCのパスキーを選びます</p>
-              </div>
-            </li>
-            <li>
-              <span>2</span>
-              <div>
-                <strong>QRコード、またはパスキーで本人確認</strong>
-                <p>画面の案内に沿って認証してください</p>
-              </div>
-            </li>
-            <li>
-              <span>3</span>
-              <div>
-                <strong>承認すると、upmo にログイン</strong>
-                <p>本人確認が完了すると、この画面で利用できます</p>
-              </div>
-            </li>
-          </ol>
-          <p className="signin-invitation">
-            kagimo. ID をお持ちでない方は、
-            <br />
-            社内の管理者に招待を依頼してください。
-          </p>
-          <footer>
-            <KeyRound size={19} />
-            <span>
-              Secured by <b>kagimo.</b>
-            </span>
-          </footer>
+          {preview && (
+            <button className="signin-demo-return" onClick={onLogin}>
+              デモ画面に戻る →
+            </button>
+          )}
         </div>
       </section>
     </main>

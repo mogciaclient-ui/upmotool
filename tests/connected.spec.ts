@@ -8,8 +8,8 @@ const actor = {
 const folder = {
   id: "30000000-0000-4000-8000-000000000001",
   name: "試験共有",
-  kind: "shared",
-  owner_id: null,
+  kind: "personal",
+  owner_id: actor.id,
 };
 const workspace = {
   actor,
@@ -32,11 +32,17 @@ test("未認証のDB/APIアクセスを拒否する", async ({ request }) => {
 });
 test("本番画面はデモデータや権限切替を表示しない", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "ログイン" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "スマホでログイン" }),
+  ).toBeVisible();
   await expect(page.getByLabel("デモ権限")).toHaveCount(0);
   await expect(page.getByText("就業規則_2026年版.pdf")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "このPCのパスキーで認証" })).toBeVisible();
-  await expect(page.getByRole("alert").filter({hasText:"設定が必要"})).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "このPCのパスキーで認証" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "設定が必要" }),
+  ).toBeVisible();
 });
 test("接続画面の保存・競合表示（API応答をモック）", async ({ page }) => {
   await page.route("**/api/workspace", (route) =>
@@ -75,9 +81,12 @@ test("接続画面の保存・競合表示（API応答をモック）", async ({
     .getByRole("button", { name: "ナレッジページ", exact: true })
     .click();
   await page.getByLabel("ページタイトル").fill("試験手順");
+  await page.getByRole("button", { name: "編集", exact: true }).click();
   await page.getByLabel("ページ本文").fill("試験の本文です");
   await page.getByRole("button", { name: "保存する", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("監査ログ");
+  await expect(
+    page.getByRole("status").filter({ hasText: "監査ログ" }),
+  ).toBeVisible();
   expect(saved?.folderId).toBe(folder.id);
   expect(saved).not.toHaveProperty("company_id");
   expect(saved).not.toHaveProperty("updated_by");
@@ -102,19 +111,33 @@ test("接続画面の全ページがPC・スマホで収まり、管理画面は
     ).toBeVisible();
     for (const [name, title] of [
       ["ナレッジ検索", "ナレッジ検索"],
-      ["試験共有", "ファイル・フォルダ"],
+      ["ファイル・フォルダ", "ファイル・フォルダ"],
       ["ナレッジページ", "ナレッジページ"],
-      ["バックアップ", "バックアップ"],
-      ["脆弱性診断", "脆弱性診断"],
-      ["アクセスログ", "アクセスログ"],
-      ["権限設定", "権限設定"],
+      ["バックアップ", "管理"],
+      ["脆弱性診断", "管理"],
+      ["アクセスログ", "管理"],
+      ["権限設定", "管理"],
     ]) {
       if (width <= 760)
         await page.getByRole("button", { name: "メニューを開く" }).click();
+      const admin = [
+        "バックアップ",
+        "脆弱性診断",
+        "アクセスログ",
+        "権限設定",
+      ].includes(name);
       await page
         .locator(".sidebar")
-        .getByRole("button", { name, exact: true })
+        .getByRole("button", { name: admin ? "管理" : name, exact: true })
         .click();
+      if (admin)
+        await page
+          .locator(".studio-admin-tabs")
+          .getByRole("button", {
+            name: name === "権限設定" ? "権限" : name,
+            exact: true,
+          })
+          .click();
       await expect(
         page.getByRole("heading", { name: title, exact: true, level: 1 }),
       ).toBeVisible();
@@ -215,12 +238,17 @@ test("資料アップロードの成功とページ付き参照元（有料API�
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "試験共有", exact: true }).click();
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
   await page
     .getByLabel("資料をアップロード", { exact: true })
     .setInputFiles("tests/fixtures/upload-guide.pdf");
-  await expect(page.getByRole("status")).toContainText("監査ログ");
-  await expect(page.getByText("読込済", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "監査ログ" }),
+  ).toBeVisible();
+  await expect(page.locator(".studio-upload-result")).toContainText("保存済み");
   await page.getByRole("button", { name: "ナレッジ検索", exact: true }).click();
   await page
     .getByLabel("質問", { exact: true })
@@ -255,4 +283,131 @@ test("セッション確認中にログイン画面を挟まずツールを開�
   await expect(
     page.getByRole("heading", { name: "ログイン", exact: true }),
   ).toHaveCount(0);
+});
+
+test("ログインのメール・QRタブを切り替え、未接続メール認証で送信しない", async ({
+  page,
+}) => {
+  let nativeCalls = 0;
+  await page.route("**/api/auth/native", (route) => {
+    nativeCalls++;
+    return route.fulfill({
+      status: 503,
+      json: { error: "テスト用・認証未接続" },
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("tab", { name: "QRコード" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.getByRole("tab", { name: "メールアドレス" }).click();
+  await expect(
+    page.getByRole("heading", { name: "ログイン", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "メールアドレス", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "ログイン", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(
+      "メールログインは準備中です。QRコードまたはPCのパスキーをご利用ください。",
+    ),
+  ).toBeVisible();
+  const before = nativeCalls;
+  await page.getByRole("tab", { name: "メールアドレス" }).press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "QRコード" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(nativeCalls).toBe(before);
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("資料一覧で本人の保存先へ追加し、複数ファイルの成否を個別表示する", async ({
+  page,
+}) => {
+  const second = {
+    ...folder,
+    id: "30000000-0000-4000-8000-000000000002",
+    name: "保存先2",
+  };
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: { ...workspace, folders: [folder, second] } }),
+  );
+  const destinations: string[] = [];
+  await page.route("**/api/uploads", (route) => {
+    const body = route.request().postDataBuffer()?.toString() ?? "";
+    destinations.push(body);
+    return body.includes("rejected.txt")
+      ? route.fulfill({ status: 409, json: { error: "同名資料が存在します" } })
+      : route.fulfill({ json: { id: "uploaded" } });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
+  await expect(page.getByRole("radiogroup")).toHaveCount(0);
+  await expect(page.locator(".studio-upload-memo")).toHaveCount(0);
+  await page.getByLabel("資料をアップロード", { exact: true }).setInputFiles([
+    {
+      name: "accepted.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("local fixture"),
+    },
+    {
+      name: "rejected.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("local fixture"),
+    },
+  ]);
+  await expect(
+    page.locator(".studio-upload-result").filter({ hasText: "accepted.txt" }),
+  ).toContainText("保存済み");
+  await expect(
+    page.locator(".studio-upload-result").filter({ hasText: "rejected.txt" }),
+  ).toContainText("失敗");
+  expect(destinations).toHaveLength(2);
+  expect(destinations.every((body) => body.includes(folder.id))).toBe(true);
+  await page.getByLabel("資料をアップロード", { exact: true }).setInputFiles({
+    name: "unsupported.docx",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("invalid"),
+  });
+  await expect(
+    page.getByRole("alert").filter({ hasText: "1ファイル2MB" }),
+  ).toBeVisible();
+  expect(destinations).toHaveLength(2);
+});
+test("社員にはAdmin入口と社長フォルダを出さない", async ({ page }) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: {
+        ...workspace,
+        actor: { ...actor, role: "member" },
+        members: [],
+        logs: [],
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "ナレッジ検索" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".sidebar").getByRole("button", { name: "管理", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
+  await expect(page.getByRole("radiogroup")).toHaveCount(0);
 });

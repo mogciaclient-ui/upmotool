@@ -25,7 +25,7 @@ export async function parseDocument(
       const worker = new Worker(
         join(process.cwd(), "lib/server/pdf-worker.mjs"),
         {
-          workerData: data,
+          workerData: { data },
           execArgv: [],
           resourceLimits: { maxOldGenerationSizeMb: 192 },
         },

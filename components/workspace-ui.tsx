@@ -224,3 +224,43 @@ export function AuditGuide() {
     </aside>
   );
 }
+
+export function SearchPageTitle({ count }: { count: number }) {
+  return (
+    <div className="search-page-title">
+      <div>
+        <div className="search-kicker">KNOWLEDGE · ASK YOUR COMPANY</div>
+        <div className="search-title-line">
+          <h1 aria-label="ナレッジ検索">
+            Search<span>.</span>
+          </h1>
+          <p>社内の資料に、なんでも聞く</p>
+        </div>
+      </div>
+      <div className="search-document-count">
+        検索対象 <strong>{count}</strong> 件の資料
+      </div>
+    </div>
+  );
+}
+export function SearchNavLabel({ id, label }: { id: string; label: string }) {
+  const english: Record<string, string> = {
+    search: "Search",
+    upload: "Upload",
+    pages: "Pages",
+    files: "Folders",
+    logs: "Logs",
+    members: "管理",
+    backup: "Backup",
+    scan: "Security",
+  };
+  return (
+    <span className="search-nav-label">
+      <strong>
+        {english[id] ?? label}
+        <i>.</i>
+      </strong>
+      <small>{label}</small>
+    </span>
+  );
+}

@@ -1,5 +1,23 @@
 "use client";
-import { Brand, RoleOverview, AuditGuide } from "./workspace-ui";
+import { PageDocument } from "./page-document";
+import {
+  exportVisibleLogs,
+  WorkspaceHeading,
+  FolderWorkspace,
+  UploadWorkspace,
+  PageCollection,
+  AdminNavigation,
+  AdminOverview,
+  ADMIN_VIEWS,
+} from "./workspace-panels";
+import { LoginScreen } from "./login-screen";
+import {
+  Brand,
+  RoleOverview,
+  AuditGuide,
+  SearchPageTitle,
+  SearchNavLabel,
+} from "./workspace-ui";
 import { useState, useEffect, useRef } from "react";
 import { rankDocuments } from "../lib/search";
 import {
@@ -18,6 +36,7 @@ import {
   Lock,
   ChevronRight,
   ArrowUpRight,
+  ArrowRight,
   History,
   Check,
   Copy,
@@ -30,13 +49,19 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 type Doc = {
+  ownerId?: string;
+  pages?: { page: number; text: string }[];
   id: string;
   name: string;
   folder: string;
   kind: string;
   size: string;
   body: string;
-  versions: { body: string; date: string }[];
+  versions: {
+    body: string;
+    date: string;
+    pages?: { page: number; text: string }[];
+  }[];
   date: string;
 };
 const initial: Doc[] = [
@@ -141,6 +166,7 @@ function csv(name: string, rows: string[][]) {
   URL.revokeObjectURL(a.href);
 }
 export default function Home() {
+  const [showUpload, setShowUpload] = useState(false);
   const [view, setView] = useState("search"),
     [folder, setFolder] = useState("共有フォルダ"),
     [mobile, setMobile] = useState(false),
@@ -158,6 +184,7 @@ export default function Home() {
     [modal, setModal] = useState(""),
     [name, setName] = useState(""),
     [extraFolders, setExtraFolders] = useState<string[]>([]),
+    [demoPageId, setDemoPageId] = useState("page"),
     [pageTitle, setPageTitle] = useState("有給休暇の申請手順"),
     [body, setBody] = useState(
       "有給休暇は、取得日の3営業日前までに勤怠システムから申請します。\n\n申請の流れ\n1. 勤怠システムで「休暇申請」を開く\n2. 「有給休暇」を選び、取得日と理由を入力する\n3. 上長の承認が届いたら完了\n\n半日単位でも取得できます。連続5日以上休む場合は、1ヶ月前までに上長へ相談してください。",
@@ -187,6 +214,7 @@ export default function Home() {
         setPageVersions(s.pageVersions ?? []);
         setBody(s.body ?? body);
         setPageTitle(s.pageTitle ?? pageTitle);
+        setDemoPageId(s.pageId ?? "page");
         setExtraFolders(s.extraFolders ?? []);
         setLogs(s.logs ?? logs);
         setMembers(s.members ?? members);
@@ -203,6 +231,7 @@ export default function Home() {
             docs,
             body,
             pageTitle,
+            pageId: demoPageId,
             pageVersions,
             extraFolders,
             logs,
@@ -242,7 +271,13 @@ export default function Home() {
     setHistory((h) => [s, ...h.filter((x) => x !== s)].slice(0, 6));
     log("AI検索", s);
   };
-  const sources = rankDocuments(docs, asked, role, scope, kind);
+  const sources = rankDocuments(
+    docs.filter((doc) => role === "owner" || doc.ownerId === "demo-member"),
+    asked,
+    role,
+    scope,
+    kind,
+  );
   const answer = sources.length
     ? sources.map((d) => d.body).join("\n\n")
     : "閲覧できる資料の中に、この質問の答えは見つかりませんでした。関連する資料を追加するか、質問を言い換えてみてください。";
@@ -270,13 +305,31 @@ export default function Home() {
         notify("対応していないファイル形式です");
         continue;
       }
-      const old = docs.find((d) => d.name === f.name && d.folder === folder);
+      const old = docs.find(
+        (d) =>
+          d.name === f.name &&
+          d.folder === folder &&
+          (d.ownerId ?? "demo-owner") ===
+            (role === "owner" ? "demo-owner" : "demo-member"),
+      );
       if (
         old &&
         !confirm("同じ名前のファイルがあります。新しい版として更新しますか？")
       )
         continue;
-      const text = ["txt", "md", "csv"].includes(ext) ? await f.text() : "";
+      let pages: { page: number; text: string }[] = [];
+      if (ext === "pdf") {
+        const form = new FormData();
+        form.set("file", f);
+        const response = await fetch("/api/local/document-preview", {
+          method: "POST",
+          body: form,
+        });
+        if (!response.ok) throw new Error("PDFの本文を読み込めませんでした");
+        pages = (await response.json()).pages;
+      } else if (["txt", "md", "csv"].includes(ext))
+        pages = [{ page: 1, text: await f.text() }];
+      const text = pages.map((page) => page.text).join("\n\n");
       const date = new Date().toLocaleDateString("ja-JP");
       setDocs((ds) =>
         old
@@ -285,8 +338,12 @@ export default function Home() {
                 ? {
                     ...d,
                     body: text,
+                    pages,
                     date,
-                    versions: [{ body: d.body, date: d.date }, ...d.versions],
+                    versions: [
+                      { body: d.body, date: d.date, pages: d.pages },
+                      ...d.versions,
+                    ],
                   }
                 : d,
             )
@@ -294,6 +351,7 @@ export default function Home() {
               ...ds,
               {
                 id: crypto.randomUUID(),
+                ownerId: role === "owner" ? "demo-owner" : "demo-member",
                 name: f.name,
                 folder,
                 kind:
@@ -308,6 +366,7 @@ export default function Home() {
                           : "TXT",
                 size: (f.size / 1024).toFixed(0) + " KB",
                 body: text,
+                pages,
                 date,
                 versions: [],
               },
@@ -321,19 +380,36 @@ export default function Home() {
       );
     }
   };
+  const newDemoPage = () => {
+    setDemoPageId(crypto.randomUUID());
+    setPageTitle("");
+    setBody("");
+    setPageVersions([]);
+  };
   const pageSave = () => {
-    setPageVersions((p) => [body, ...p]);
+    if (!pageTitle.trim()) {
+      notify("ページタイトルを入力してください");
+      return;
+    }
+    const previous = docs.find((doc) => doc.id === demoPageId);
+    const history = previous
+      ? [{ body: previous.body, date: previous.date }, ...previous.versions]
+      : [];
+    setPageVersions(history.map((version) => version.body));
     setDocs((ds) => [
-      ...ds.filter((d) => d.id !== "page"),
+      ...ds.filter((doc) => doc.id !== demoPageId),
       {
-        id: "page",
+        id: demoPageId,
+        ownerId: role === "owner" ? "demo-owner" : "demo-member",
         name: pageTitle,
         kind: "PAGE",
         size: "—",
         folder,
         body,
-        versions: [],
-        date: new Date().toLocaleDateString("ja-JP"),
+        versions: history,
+        date: new Date().toLocaleDateString("ja-JP", {
+          timeZone: "Asia/Tokyo",
+        }),
       },
     ]);
     log("ページ保存", pageTitle);
@@ -341,63 +417,33 @@ export default function Home() {
   };
   if (view === "login")
     return (
-      <div className="login">
-        <section>
-          <Logo />
-          <div className="login-art">
-            <Folder size={140} />
-            <Search size={80} />
-            <Sparkles />
-          </div>
-          <h1>
-            社内の情報を、
-            <br />
-            AIで一元化。
-          </h1>
-          <p>
-            PDFやマニュアルなど社内の資料をAIが理解し、
-            <br />
-            チャットで必要な答えをすぐ引き出せます。
-          </p>
-          <small>
-            毎日自動バックアップ　 毎週の脆弱性診断　 アクセスログ記録
-          </small>
-        </section>
-        <section>
-          <div className="card login-card">
-            <h1>ログイン</h1>
-            <p>スマホの kagimo. でQRコードを読み取ってください</p>
-            <div className="qr-placeholder">
-              <KeyRound size={64} />
-              <b>kagimo. 接続待ち</b>
-              <small>認証サービス設定後にQRを表示します</small>
-            </div>
-            <div className="notice">
-              {[
-                "スマホで kagimo. を開く",
-                "このQRコードを読み取る",
-                "スマホで「承認」をタップ",
-              ].map((s, i) => (
-                <p key={s}>
-                  <span className="number">{i + 1}</span> {s}
-                </p>
-              ))}
-            </div>
-            <p className="muted">
-              kagimo. ID をお持ちでない方は、
-              <br />
-              社内の管理者に招待を依頼してください。
-            </p>
-            <button className="primary" onClick={() => go("search")}>
-              デモ画面を開く <ArrowUpRight size={16} />
-            </button>
-            <footer>
-              <Lock size={15} /> Secured by <b>kagimo.</b>
-            </footer>
-          </div>
-        </section>
-      </div>
+      <LoginScreen busy={false} error="" onLogin={() => go("search")} preview />
     );
+  const studioFolders = [
+    { id: "個人フォルダ", name: "マイフォルダ", kind: "personal" },
+  ];
+  const openUpload = () => {
+    setFolder("個人フォルダ");
+    setShowUpload(true);
+    go("files");
+  };
+  const studioFiles = docs
+    .filter((doc) => role === "owner" || doc.ownerId === "demo-member")
+    .map((doc) => ({
+      id: doc.id,
+      name: doc.name,
+      pages: doc.pages ?? (doc.body ? [{ page: 1, text: doc.body }] : []),
+      folderId: doc.folder,
+      kind: doc.kind,
+      status: doc.body ? "ready" : "pending",
+      version: doc.versions.length + 1,
+      date: doc.date,
+      size: doc.size,
+      versions: doc.versions.map((version, index) => ({
+        label: `v${doc.versions.length - index}`,
+        date: version.date,
+      })),
+    }));
   return (
     <div className="app workspace-screen" data-view={view}>
       <aside className={mobile ? "sidebar open" : "sidebar"}>
@@ -413,60 +459,37 @@ export default function Home() {
           {nav.map((n) => (
             <button
               key={n.id}
+              aria-label={n.label}
               className={view === n.id ? "active" : ""}
               onClick={() => go(n.id)}
             >
               <n.icon size={18} />
-              {n.label}
+              <SearchNavLabel id={n.id} label={n.label} />
             </button>
           ))}
-          <label>フォルダ</label>
-          {[
-            "個人フォルダ",
-            "共有フォルダ",
-            ...(role === "owner" ? ["社長フォルダ"] : []),
-          ].map((f, i) => (
+          {
             <button
-              key={f}
-              className={view === "files" && folder === f ? "active" : ""}
+              className={view === "files" ? "active" : ""}
+              aria-label="ファイル・フォルダ"
               onClick={() => {
-                setFolder(f);
+                setShowUpload(false);
                 go("files");
               }}
             >
-              <span className={"folder-dot f" + i} />
-              {f}
+              <Folder size={18} />
+              <SearchNavLabel id="files" label="資料一覧" />
             </button>
-          ))}
-          <label>最近の質問</label>
-          {history.slice(0, 4).map((s) => (
-            <button
-              key={s}
-              className="recent"
-              onClick={() => {
-                go("search");
-                ask(s);
-              }}
-            >
-              {s}
-            </button>
-          ))}
+          }
+
           {role === "owner" && (
-            <>
-              <label>
-                管理 <span>社長のみ</span>
-              </label>
-              {admin.map((n) => (
-                <button
-                  key={n.id}
-                  className={view === n.id ? "active" : ""}
-                  onClick={() => go(n.id)}
-                >
-                  <n.icon size={18} />
-                  {n.label}
-                </button>
-              ))}
-            </>
+            <button
+              aria-label="管理"
+              className={ADMIN_VIEWS.includes(view) ? "active" : ""}
+              onClick={() => go("admin")}
+            >
+              <Shield size={18} />
+              <SearchNavLabel id="members" label="権限・ログ" />
+            </button>
           )}
         </nav>
         <div className="sidebar-bottom">
@@ -512,6 +535,11 @@ export default function Home() {
             value={role}
             onChange={(e) => {
               setRole(e.target.value);
+              setPageTitle("");
+              setBody("");
+              setPageVersions([]);
+              setDemoPageId(crypto.randomUUID());
+              setHistory([]);
               setSelected(null);
               setFolder("共有フォルダ");
               go("search");
@@ -525,7 +553,6 @@ export default function Home() {
         <header>
           <div className="header-top">
             <div>
-              <div className="eyebrow">YOUR TEAM’S KNOWLEDGE, CONNECTED.</div>
               <div className="workspace-title-row">
                 <button
                   className="menu-button icon-button"
@@ -534,21 +561,52 @@ export default function Home() {
                 >
                   <Menu />
                 </button>
-                <h1>
-                  {title[view]}
-                  {view === "search" && (
-                    <span className="count">{docs.length}件の社内資料</span>
-                  )}
-                </h1>
+                {view === "search" ? (
+                  <SearchPageTitle
+                    count={
+                      docs.filter(
+                        (doc) =>
+                          role === "owner" || doc.ownerId === "demo-member",
+                      ).length
+                    }
+                  />
+                ) : (
+                  <WorkspaceHeading view={view} />
+                )}
               </div>
-              <p>{intro[view]}</p>
             </div>
             <div className="header-actions">
               {view === "files" && (
-                <button onClick={() => upload.current?.click()}>
-                  <Plus size={18} /> アップロード
+                <button
+                  className={showUpload ? "" : "primary"}
+                  onClick={() =>
+                    showUpload ? setShowUpload(false) : openUpload()
+                  }
+                >
+                  {showUpload ? "追加欄を閉じる" : "資料を追加"}
                 </button>
               )}
+              {role === "owner" && ADMIN_VIEWS.includes(view) && (
+                <button
+                  onClick={() =>
+                    exportVisibleLogs([
+                      ["日時", "ユーザー", "操作", "対象"],
+                      ...logs,
+                    ])
+                  }
+                >
+                  <Download size={14} />
+                  ログを書き出す
+                </button>
+              )}
+
+              {view === "pages" && (
+                <button className="primary" onClick={newDemoPage}>
+                  <Plus size={15} />
+                  新しいページ
+                </button>
+              )}
+
               {view === "pages" && (
                 <button onClick={pageSave}>
                   <Check size={18} /> 保存する
@@ -616,50 +674,7 @@ export default function Home() {
                   AIに聞く
                 </button>
               </form>
-              <div className="filters">
-                {[
-                  "すべてのフォルダ",
-                  "個人フォルダ",
-                  "共有フォルダ",
-                  ...(role === "owner" ? ["社長フォルダ"] : []),
-                ].map((f) => (
-                  <button
-                    className={scope === f ? "chosen" : ""}
-                    key={f}
-                    onClick={() => setScope(f)}
-                  >
-                    {f}
-                  </button>
-                ))}
-                <i />
-                {["PDF", "DOC", "XLS"].map((k) => (
-                  <button
-                    className={kind === k ? "chosen" : ""}
-                    key={k}
-                    onClick={() => setKind(kind === k ? "すべて" : k)}
-                  >
-                    {k === "DOC" ? "Word" : k === "XLS" ? "Excel" : k}
-                  </button>
-                ))}
-              </div>
             </>
-          )}
-          {view === "files" && (
-            <div className="filters">
-              {[
-                "共有フォルダ",
-                "個人フォルダ",
-                ...(role === "owner" ? ["社長フォルダ"] : []),
-              ].map((f) => (
-                <button
-                  key={f}
-                  className={folder === f ? "chosen" : ""}
-                  onClick={() => setFolder(f)}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
           )}
         </header>
         <div className="content">
@@ -680,11 +695,12 @@ export default function Home() {
                       <span className="ai-icon">
                         <Bot size={26} />
                       </span>
-                      <b>upmo. AI</b>
+                      <b>ANSWER · upmo. AI</b>
                       <span>社内の知識から回答</span>
                       <Sparkles size={18} />
                     </div>
                     <div className="answer-body">
+                      <h2 className="search-answer-question">{asked}</h2>
                       {sources.length > 0 && (
                         <div className="answer-label">回答</div>
                       )}
@@ -703,7 +719,7 @@ export default function Home() {
                       ))}
                       {sources.length > 0 && (
                         <div className="notice">
-                          <b>ポイント</b>
+                          <b>POINT</b>
                           <p>
                             申請前に最新の社内ルールを確認し、不明点は担当者にお問い合わせください。
                           </p>
@@ -763,7 +779,13 @@ export default function Home() {
                         関連する資料を追加すると、チームの知識が広がります。
                       </p>
                     </div>
-                    <button className="primary" onClick={() => go("files")}>
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        setShowUpload(false);
+                        go("files");
+                      }}
+                    >
                       資料を追加する
                     </button>
                   </div>
@@ -774,7 +796,13 @@ export default function Home() {
                 <aside className="right-column">
                   <div className="card sources">
                     <h3>
-                      参照したファイル <small>{sources.length}件</small>
+                      <span className="search-section-title">
+                        Sources<i>.</i>
+                      </span>{" "}
+                      <span className="search-section-subtitle">
+                        参照した資料
+                      </span>
+                      <small>{sources.length}件</small>
                     </h3>
                     {sources.length === 0 ? (
                       <p className="muted">該当する資料はありません</p>
@@ -789,7 +817,10 @@ export default function Home() {
                             <span className="number">{i + 1}</span>
                             <Badge kind={d.kind} />
                             <b>{d.name}</b>
-                            <ArrowUpRight size={15} />
+                            <ArrowRight
+                              className="search-round-arrow"
+                              size={15}
+                            />
                           </div>
                           <p>{d.body.slice(0, 85)}…</p>
                           <small>
@@ -799,18 +830,32 @@ export default function Home() {
                       ))
                     )}
                   </div>
-                  <div className="card related">
-                    <h3>関連しそうなファイル</h3>
-                    {docs
-                      .filter((d) => d.folder === "共有フォルダ")
-                      .slice(2, 5)
-                      .map((d) => (
-                        <button key={d.id} onClick={() => setSelected(d)}>
-                          <Badge kind={d.kind} />
-                          {d.name}
-                          <ChevronRight size={14} />
-                        </button>
-                      ))}
+                  <div className="card search-recent">
+                    <h3>
+                      <span className="search-section-title">
+                        Recent<i>.</i>
+                      </span>
+                      <span className="search-section-subtitle">
+                        最近の質問
+                      </span>
+                    </h3>
+                    {history.slice(0, 3).map((item) => (
+                      <button
+                        key={item}
+                        onClick={() => {
+                          setQ(item);
+                          ask(item);
+                        }}
+                      >
+                        {item}
+                        <span className="search-round-arrow" aria-hidden="true">
+                          →
+                        </span>
+                      </button>
+                    ))}
+                    {!history.length && (
+                      <p className="muted">まだ質問はありません。</p>
+                    )}
                   </div>
                   <div className="notice privacy">
                     <Lock size={22} />
@@ -822,240 +867,108 @@ export default function Home() {
               </div>
             </>
           )}
-          {view === "files" && (
-            <>
-              <div className="breadcrumb">
-                ホーム <ChevronRight size={13} />
-                {folder}
-              </div>
-              <div
-                className="dropzone"
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  void addFiles(e.dataTransfer.files);
-                }}
-              >
-                <div className="illustration">
-                  <Folder size={60} />
-                  <Sparkles size={23} />
-                </div>
-                <div>
-                  <h3>ここにファイルをドラッグ＆ドロップ</h3>
-                  <p>
-                    または{" "}
-                    <button
-                      className="link"
-                      onClick={() => upload.current?.click()}
-                    >
-                      ファイルを選択
-                    </button>
-                    。1ファイル25MBまで。
-                  </p>
-                  <small>
-                    PDF / Word / Excel / PowerPoint / 画像 / テキスト
-                  </small>
-                </div>
-                <span className="destination">
-                  保存先：<b>{folder}</b>
-                </span>
-              </div>
-              <div className="folder-grid">
-                {[
-                  "総務・規程",
-                  "営業マニュアル",
-                  "新人研修",
-                  ...extraFolders,
-                ].map((f, i) => (
-                  <button
-                    key={f}
-                    className="card folder-card"
-                    onClick={() => {
-                      setFilter(
-                        f === "総務・規程"
-                          ? "規則"
-                          : f === "新人研修"
-                            ? "研修"
-                            : "",
-                      );
-                      notify(f + " を選択しました");
-                    }}
-                  >
-                    <Folder
-                      size={34}
-                      fill={["#ffcc48", "#3374cc", "#96b7ed"][i % 3]}
-                      strokeWidth={0}
-                    />
-                    <b>{f}</b>
-                    <small>チームのナレッジ</small>
-                  </button>
-                ))}
-                <button
-                  className="new-folder"
-                  onClick={() => {
-                    setModal("folder");
-                    setName("");
-                  }}
-                >
-                  <Plus size={29} />
-                  新しいフォルダ
-                </button>
-              </div>
-              <div className="card table-card">
-                <div className="card-top">
-                  <h3>
-                    ファイル一覧{" "}
-                    <small>
-                      {docs.filter((d) => d.folder === folder).length}件
-                    </small>
-                  </h3>
-                  <input
-                    placeholder="ファイル名で検索"
-                    aria-label="ファイル検索"
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                  />
-                  <select
-                    aria-label="ファイル種類"
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value)}
-                  >
-                    {["すべて", "PDF", "DOC", "XLS", "PPT", "TXT"].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        {[
-                          "ファイル名",
-                          "フォルダ",
-                          "更新者",
-                          "更新日時",
-                          "サイズ",
-                          "AI読込",
-                          "",
-                        ].map((s, i) => (
-                          <th key={i}>{s}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {docs
-                        .filter(
-                          (d) =>
-                            d.folder === folder &&
-                            d.name.includes(filter) &&
-                            (kind === "すべて" || d.kind === kind),
-                        )
-                        .map((d) => (
-                          <tr key={d.id}>
-                            <td>
-                              <button
-                                className="file-name"
-                                onClick={() => {
-                                  setSelected(d);
-                                  log("閲覧", d.name);
-                                }}
-                              >
-                                <Badge kind={d.kind} />
-                                {d.name}
-                              </button>
-                            </td>
-                            <td>{d.folder}</td>
-                            <td>山田</td>
-                            <td>{d.date}</td>
-                            <td>{d.size}</td>
-                            <td>
-                              <span
-                                className={
-                                  "pill " + (d.body ? "green" : "yellow")
-                                }
-                              >
-                                {d.body ? "デモ読込済" : "解析未接続"}
-                              </span>
-                            </td>
-                            <td>
-                              <button
-                                className="icon-button"
-                                aria-label={d.name + " の詳細"}
-                                onClick={() => setSelected(d)}
-                              >
-                                <MoreHorizontal size={20} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <div className="notice">
-                <Lock size={20} />
-                <p>
-                  デモではファイル情報とテキストをこのブラウザに保存します。機密資料のアップロードは本番接続後に行ってください。
-                </p>
-              </div>
-            </>
+          {view === "files" && showUpload && (
+            <UploadWorkspace
+              demo
+              folderId={folder}
+              files={studioFiles}
+              onUpload={addFiles}
+            />
+          )}
+          {view === "files" && <FolderWorkspace files={studioFiles} />}
+
+          {role === "owner" && ADMIN_VIEWS.includes(view) && (
+            <AdminNavigation view={view} onNavigate={go} />
+          )}
+          {role === "owner" && ["admin", "unsolved"].includes(view) && (
+            <AdminOverview
+              members={members}
+              questions={history.map((question, index) => ({
+                id: String(index),
+                question,
+                sources: rankDocuments(
+                  docs,
+                  question,
+                  role,
+                  "すべてのフォルダ",
+                  "すべて",
+                ),
+              }))}
+              logs={logs.map(([date, name, action, target]) => ({
+                date,
+                name,
+                action,
+                target,
+              }))}
+              onNavigate={go}
+              onUpload={openUpload}
+              onlyUnsolved={view === "unsolved"}
+            />
           )}
           {view === "pages" && (
             <div className="columns editor-layout">
-              <div className="card editor">
-                <div className="toolbar">
-                  {["見出し", "太字", "箇条書き", "表", "リンク"].map(
-                    (s, i) => (
-                      <button
-                        key={s}
-                        onClick={() => {
-                          const snippets = [
-                            "\n## 見出し\n",
-                            "**太字**",
-                            "\n- 項目\n",
-                            "\n| 項目 | 内容 |\n| --- | --- |\n| 例 | 内容 |\n",
-                            "[リンク](https://example.com)",
-                          ];
-                          const e = editor.current;
-                          if (e) {
-                            const start = e.selectionStart;
-                            setBody(
-                              (b) =>
-                                b.slice(0, start) +
-                                snippets[i] +
-                                b.slice(e.selectionEnd),
-                            );
-                            e.focus();
-                          }
-                        }}
-                      >
-                        {s}
-                      </button>
-                    ),
-                  )}
-                  <small>Markdown形式で編集</small>
-                </div>
-                <div className="editor-body">
-                  <input
-                    className="page-title"
-                    aria-label="ページタイトル"
-                    value={pageTitle}
-                    onChange={(e) => setPageTitle(e.target.value)}
-                  />
-                  <div className="page-meta">
-                    <span className="pill">手順書</span>
-                    <span className="pill yellow">総務</span>
-                    <small>第{pageVersions.length + 1}版</small>
-                  </div>
-                  <textarea
-                    ref={editor}
-                    aria-label="ページ本文"
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                  />
-                </div>
-              </div>
-              <aside className="right-column">
+              <PageCollection
+                pages={[
+                  ...docs
+                    .filter(
+                      (doc) =>
+                        doc.kind === "PAGE" &&
+                        (role === "owner" || doc.folder !== "社長フォルダ"),
+                    )
+                    .map((doc) => ({
+                      id: doc.id,
+                      title:
+                        doc.id === demoPageId
+                          ? pageTitle || "新しいページ"
+                          : doc.name,
+                      folder: doc.folder,
+                      version: doc.versions.length + 1,
+                    })),
+                  ...(!docs.some((doc) => doc.id === demoPageId)
+                    ? [
+                        {
+                          id: demoPageId,
+                          title: pageTitle || "新しいページ",
+                          folder,
+                          version: 1,
+                        },
+                      ]
+                    : []),
+                ]}
+                currentId={demoPageId}
+                onOpen={(id) => {
+                  const doc = docs.find((doc) => doc.id === id);
+                  if (doc) {
+                    setDemoPageId(doc.id);
+                    setPageTitle(doc.name);
+                    setBody(doc.body);
+                    setFolder(doc.folder);
+                    setPageVersions(
+                      doc.versions.map((version) => version.body),
+                    );
+                  }
+                }}
+                onNew={newDemoPage}
+              />
+
+              <PageDocument
+                key={demoPageId}
+                title={pageTitle}
+                body={body}
+                onTitle={setPageTitle}
+                onBody={setBody}
+                folder={folder}
+                author="堂本"
+                version={pageVersions.length + 1}
+                saved={docs.some(
+                  (doc) =>
+                    doc.id === demoPageId &&
+                    doc.name === pageTitle &&
+                    doc.body === body,
+                )}
+              />
+              <details className="studio-page-options">
+                <summary>版の履歴・テンプレート</summary>
                 <div className="blue-card">
                   <small>デモ検索への反映</small>
                   <h2>
@@ -1126,7 +1039,7 @@ export default function Home() {
                     </button>
                   ))}
                 </div>
-              </aside>
+              </details>
             </div>
           )}
           {view === "backup" && (
@@ -1440,16 +1353,18 @@ export default function Home() {
           <small>© 2026 upmo.</small>
         </footer>
       </main>
-      <input
-        ref={upload}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => {
-          if (e.target.files) void addFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
+      {false && (
+        <input
+          ref={upload}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void addFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      )}
       {toast && (
         <div className="toast" role="status">
           <Check size={18} />
@@ -1460,17 +1375,37 @@ export default function Home() {
         </div>
       )}
       {selected && (
-        <div className="overlay" onClick={() => setSelected(null)}>
-          <section className="dialog" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="overlay reference-overlay"
+          onClick={() => setSelected(null)}
+        >
+          <section
+            className="dialog reference-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reference-title"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSelected(null);
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               className="dialog-close icon-button"
               aria-label="詳細を閉じる"
+              autoFocus
               onClick={() => setSelected(null)}
             >
               <X />
             </button>
-            <Badge kind={selected.kind} />
-            <h2>{selected.name}</h2>
+            <div className="reference-kicker">KNOWLEDGE · SOURCE DETAIL</div>
+            <div className="reference-title-row">
+              <span className="search-section-title">
+                Source<i>.</i>
+              </span>
+              <span className="search-section-subtitle">参照した資料</span>
+              <Badge kind={selected.kind} />
+            </div>
+            <h2 id="reference-title">{selected.name}</h2>
             <p className="muted">
               {selected.folder} ・ {selected.date}
             </p>
@@ -1505,6 +1440,7 @@ export default function Home() {
                             ? {
                                 ...d,
                                 body: v.body,
+                                pages: v.pages ?? [{ page: 1, text: v.body }],
                                 versions: [
                                   { body: d.body, date: d.date },
                                   ...d.versions,
@@ -1524,11 +1460,14 @@ export default function Home() {
               </div>
             ))}
             <div className="dialog-actions">
+              <button className="primary" onClick={() => setSelected(null)}>
+                回答に戻る
+              </button>
               <button
                 onClick={() => {
                   setSelected(null);
+                  setShowUpload(true);
                   go("files");
-                  upload.current?.click();
                 }}
               >
                 ファイルを更新

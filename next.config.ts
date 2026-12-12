@@ -3,6 +3,18 @@ const config: NextConfig = {
   devIndicators: false,
   serverExternalPackages: ["pdf-parse", "pdfjs-dist", "@napi-rs/canvas"],
   outputFileTracingIncludes: {
+    "/api/local/document-preview": [
+      "./lib/server/pdf-worker.mjs",
+      "./node_modules/pdf-parse/dist/**/*",
+      "./node_modules/pdfjs-dist/legacy/build/**/*",
+      "./node_modules/@napi-rs/canvas*/**/*",
+    ],
+    "/api/files/**": [
+      "./lib/server/pdf-worker.mjs",
+      "./node_modules/pdf-parse/dist/**/*",
+      "./node_modules/pdfjs-dist/legacy/build/**/*",
+      "./node_modules/@napi-rs/canvas*/**/*",
+    ],
     "/api/uploads": [
       "./lib/server/pdf-worker.mjs",
       "./node_modules/pdf-parse/dist/**/*",

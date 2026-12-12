@@ -1,4 +1,5 @@
 import "server-only";
+import { personalVisibilityCall } from "./visibility";
 import * as oidc from "openid-client";
 import { cookies } from "next/headers";
 import { exchangeIdentity } from "./oidc-exchange";
@@ -151,10 +152,13 @@ export async function withActor<T>(
     );
   return work({
     actor: session.actor,
-    call: <R = Record<string, unknown>>(
-      operation: string,
-      payload: Record<string, unknown> = {},
-    ) => rpc<R>(operation, { ...payload, tokenHash }),
+    call: personalVisibilityCall(
+      session.actor,
+      <R = Record<string, unknown>>(
+        operation: string,
+        payload: Record<string, unknown> = {},
+      ) => rpc<R>(operation, { ...payload, tokenHash }),
+    ),
   });
 }
 export async function logout() {

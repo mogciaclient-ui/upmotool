@@ -1,7 +1,20 @@
 "use client";
-import { useEffect, useState } from "react";
+import { PageDocument } from "./page-document";
+import {
+  exportVisibleLogs,
+  WorkspaceHeading,
+  FolderWorkspace,
+  UploadWorkspace,
+  PageCollection,
+  AdminNavigation,
+  AdminOverview,
+  ADMIN_VIEWS,
+} from "./workspace-panels";
+import { useEffect, useState, useRef } from "react";
 import {
   Brand,
+  SearchPageTitle,
+  SearchNavLabel,
   RoleOverview,
   ServiceOverview,
   AuditGuide,
@@ -22,6 +35,7 @@ import {
   Menu,
   X,
   History,
+  Upload,
 } from "lucide-react";
 type Actor = {
   id: string;
@@ -68,6 +82,9 @@ type Workspace = {
     folder_id: string;
     kind: string;
     status: string;
+    current_version?: number;
+    updated_at?: string;
+    size_bytes?: number;
   }[];
   pages: PageRow[];
   questions: (Answer & { id: string; question: string })[];
@@ -101,6 +118,7 @@ async function api(path: string, body?: unknown) {
   return data;
 }
 export default function ConnectedWorkspace() {
+  const [showUpload, setShowUpload] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [error, setError] = useState(""),
     [checkingSession, setCheckingSession] = useState(true),
@@ -118,13 +136,30 @@ export default function ConnectedWorkspace() {
       { version: number; updated_at: string }[]
     >([]),
     [notice, setNotice] = useState("");
+  const pageEditor = useRef<HTMLTextAreaElement>(null);
   const refresh = async () => {
     const data = (await api("/api/workspace")) as Workspace;
+    const readableFolders =
+      data.actor.role === "owner"
+        ? data.folders
+        : data.folders.filter(
+            (folder) =>
+              folder.kind === "personal" && folder.owner_id === data.actor.id,
+          );
+    const readableIds = new Set(readableFolders.map((folder) => folder.id));
+    data.folders = readableFolders;
+    data.files = data.files.filter((file) => readableIds.has(file.folder_id));
+    data.pages = data.pages.filter((page) => readableIds.has(page.folder_id));
     setWorkspace(data);
     setFolderId((previous) =>
       data.folders.some((f) => f.id === previous)
         ? previous
-        : (data.folders[0]?.id ?? ""),
+        : (data.folders.find(
+            (folder) =>
+              folder.kind === "personal" && folder.owner_id === data.actor.id,
+          )?.id ??
+          data.folders[0]?.id ??
+          ""),
     );
   };
   useEffect(() => {
@@ -221,6 +256,101 @@ export default function ConnectedWorkspace() {
         }
       />
     );
+  const newPage = () => {
+    setCurrent(null);
+    setTitle("");
+    setBody("");
+    setVersions([]);
+    setView("pages");
+  };
+  const createFolder = () =>
+    run(async () => {
+      const name = prompt("フォルダ名");
+      if (!name) return;
+      const kind = prompt("種類：personal / shared / owner", "personal");
+      if (!kind) return;
+      await act("folder.create", { name, kind });
+      await refresh();
+      setNotice("フォルダを作成しました");
+    });
+  const uploadFiles = async (list: File[]) => {
+    if (busy || !folderId) throw new Error("保存先を選んでください");
+    if (!list.length) return;
+    const destination = folderId;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      for (const file of list) {
+        if (file.size > 2 * 1024 * 1024)
+          throw new Error("1ファイル2MBまでです");
+        const form = new FormData();
+        form.set("file", file);
+        form.set("folderId", destination);
+        const response = await fetch("/api/uploads", {
+          method: "POST",
+          body: form,
+          credentials: "same-origin",
+        });
+        const result = await response.json();
+        if (!response.ok)
+          throw Object.assign(
+            new Error(result.error ?? "アップロードできませんでした"),
+            { status: response.status },
+          );
+      }
+      await refresh();
+      setNotice(
+        "資料を保存しました。本文を検索対象に追加し、監査ログを記録しました。",
+      );
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "アップロードできませんでした",
+      );
+      throw error;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const studioFolders = workspace.folders
+    .filter(
+      (folder) =>
+        folder.kind === "personal" && folder.owner_id === workspace.actor.id,
+    )
+    .map((folder) => ({ id: folder.id, name: folder.name, kind: folder.kind }));
+  const openUpload = () => {
+    setFolderId(studioFolders[0]?.id ?? "");
+    setShowUpload(true);
+    setView("files");
+    setMenu(false);
+  };
+  const loadFilePreview = async (id: string, signal: AbortSignal) => {
+    const response = await fetch(`/api/files/${id}/preview`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+    if (!response.ok) throw new Error("本文を表示できません");
+    return response.json();
+  };
+  const studioFiles = workspace.files.map((file) => ({
+    id: file.id,
+    name: file.name,
+    folderId: file.folder_id,
+    kind: file.kind,
+    status: file.status,
+    version: file.current_version,
+    date: file.updated_at
+      ? new Date(file.updated_at).toLocaleDateString("ja-JP", {
+          timeZone: "Asia/Tokyo",
+        })
+      : undefined,
+    size:
+      file.size_bytes === undefined
+        ? undefined
+        : `${(file.size_bytes / 1024).toFixed(1)} KB`,
+    href: `/api/files/${file.id}`,
+  }));
   return (
     <div className="app workspace-screen connected-screen" data-view={view}>
       <aside className={"sidebar " + (menu ? "open" : "")}>
@@ -238,6 +368,7 @@ export default function ConnectedWorkspace() {
             .map((i) => (
               <button
                 key={i.id}
+                aria-label={i.label}
                 className={view === i.id ? "active" : ""}
                 onClick={() => {
                   setView(i.id);
@@ -245,72 +376,36 @@ export default function ConnectedWorkspace() {
                 }}
               >
                 <i.icon size={18} />
-                {i.label}
+                <SearchNavLabel id={i.id} label={i.label} />
               </button>
             ))}
-          <label>フォルダ</label>
-          {workspace.folders.map((f) => (
+          {
             <button
-              key={f.id}
-              className={view === "files" && folderId === f.id ? "active" : ""}
+              aria-label="ファイル・フォルダ"
+              className={view === "files" ? "active" : ""}
               onClick={() => {
-                setFolderId(f.id);
-                setAnswer(null);
-                setTurns([]);
+                setShowUpload(false);
                 setView("files");
                 setMenu(false);
               }}
             >
-              <span
-                className={
-                  "folder-dot " +
-                  (f.kind === "shared" ? "f1" : f.kind === "owner" ? "f2" : "")
-                }
-              />
-              {f.name}
+              <Folder size={18} />
+              <SearchNavLabel id="files" label="資料一覧" />
             </button>
-          ))}
-          {view === "search" && workspace.questions.length > 0 && (
-            <>
-              <label>最近の質問</label>
-              {workspace.questions.slice(0, 4).map((q) => (
-                <button
-                  className="recent"
-                  key={q.id}
-                  onClick={() => {
-                    setQuestion(q.question);
-                    setAnswer(q);
-                    setTurns([]);
-                    setView("search");
-                    setMenu(false);
-                  }}
-                >
-                  {q.question}
-                </button>
-              ))}
-            </>
-          )}
+          }
+
           {workspace.actor.role === "owner" && (
-            <>
-              <label>管理（社長のみ）</label>
-              {items
-                .filter((i) =>
-                  ["backup", "scan", "logs", "members"].includes(i.id),
-                )
-                .map((i) => (
-                  <button
-                    key={i.id}
-                    className={view === i.id ? "active" : ""}
-                    onClick={() => {
-                      setView(i.id);
-                      setMenu(false);
-                    }}
-                  >
-                    <i.icon size={18} />
-                    {i.label}
-                  </button>
-                ))}
-            </>
+            <button
+              aria-label="管理"
+              className={ADMIN_VIEWS.includes(view) ? "active" : ""}
+              onClick={() => {
+                setView("admin");
+                setMenu(false);
+              }}
+            >
+              <Shield size={18} />
+              <SearchNavLabel id="members" label="権限・ログ" />
+            </button>
           )}
         </nav>
         <div className="sidebar-bottom">
@@ -340,10 +435,18 @@ export default function ConnectedWorkspace() {
         </div>
       </aside>
       <main>
+        {
+          <div className="search-workspace-bar">
+            <b>ナレッジワークスペース</b>
+            <span>閲覧できる社内資料から、必要な知識を探せます。</span>
+            <span className="search-role">
+              {workspace.actor.role === "owner" ? "社長" : "社員"}
+            </span>
+          </div>
+        }
         <header>
           <div className="header-top">
             <div>
-              <div className="eyebrow">YOUR TEAM’S KNOWLEDGE, CONNECTED.</div>
               <div className="workspace-title-row">
                 <button
                   className="menu-button icon-button"
@@ -352,29 +455,58 @@ export default function ConnectedWorkspace() {
                 >
                   <Menu />
                 </button>
-                <h1>{items.find((i) => i.id === view)?.label}</h1>
+                {view === "search" ? (
+                  <SearchPageTitle
+                    count={
+                      workspace.files.filter((f) => f.status === "ready")
+                        .length + workspace.pages.length
+                    }
+                  />
+                ) : (
+                  <WorkspaceHeading view={view} />
+                )}
               </div>
-              <p>
-                {
-                  {
-                    search:
-                      "あなたが閲覧できる社内資料から、必要な知識を探せます。",
-                    files:
-                      "ホーム ／ " +
-                      (workspace.folders.find((f) => f.id === folderId)?.name ??
-                        "フォルダ"),
-                    pages: "社内のルールや手順を、その場で書いて直せます。",
-                    backup:
-                      "ファイル・フォルダと、操作の記録を安全に保存します。",
-                    scan: "診断の実施内容と結果を確認できます。",
-                    logs: "誰が・いつ・何をしたか。資料の更新や権限の変更を記録します。",
-                    members:
-                      "個人フォルダは本人だけ、社長はすべて。メンバーごとに役割を設定します。",
-                  }[view]
-                }
-              </p>
             </div>
             <div className="header-actions">
+              {view === "files" && (
+                <button
+                  className={showUpload ? "" : "primary"}
+                  onClick={() =>
+                    showUpload ? setShowUpload(false) : openUpload()
+                  }
+                >
+                  {showUpload ? "追加欄を閉じる" : "資料を追加"}
+                </button>
+              )}
+              {workspace.actor.role === "owner" &&
+                ADMIN_VIEWS.includes(view) && (
+                  <button
+                    onClick={() =>
+                      exportVisibleLogs([
+                        ["日時", "ユーザー", "操作", "対象"],
+                        ...workspace.logs.map((log) => [
+                          log.created_at,
+                          workspace.members.find(
+                            (member) => member.id === log.user_id,
+                          )?.name ?? "—",
+                          log.action,
+                          log.target ?? "",
+                        ]),
+                      ])
+                    }
+                  >
+                    <Download size={14} />
+                    ログを書き出す
+                  </button>
+                )}
+
+              {view === "pages" && (
+                <button className="primary" disabled={busy} onClick={newPage}>
+                  <Plus size={15} />
+                  新しいページ
+                </button>
+              )}
+
               {view === "pages" && (
                 <button disabled={busy || !folderId} onClick={() => run(save)}>
                   保存する
@@ -390,7 +522,7 @@ export default function ConnectedWorkspace() {
                 run(async () => {
                   const result = await act("question.ask", {
                     question,
-                    folderId: folderId || null,
+                    folderId: null,
                     previousIds: [...turns, ...(answer ? [answer] : [])]
                       .flatMap((t) => (t.id ? [t.id] : []))
                       .slice(-2),
@@ -419,7 +551,7 @@ export default function ConnectedWorkspace() {
               </button>
             </form>
           )}
-          {["search", "files", "pages"].includes(view) && (
+          {view === "pages" && (
             <div className="filters workspace-folder-controls">
               <label htmlFor="folder">対象フォルダ</label>
               <select
@@ -513,9 +645,14 @@ export default function ConnectedWorkspace() {
                     <span className="ai-icon">
                       <Bot size={26} />
                     </span>
-                    <b>upmo. ナレッジ検索</b>
+                    <b>ANSWER · upmo. AI</b>
                   </div>
                   <div className="answer-body">
+                    {answer && (
+                      <h2 className="search-answer-question">
+                        {answer.question ?? question}
+                      </h2>
+                    )}
                     {answer ? (
                       <>
                         <p style={{ whiteSpace: "pre-wrap" }}>
@@ -587,7 +724,13 @@ export default function ConnectedWorkspace() {
               <aside className="right-column">
                 <div className="card">
                   <h3>
-                    参照した資料 <small>{answer?.sources.length ?? 0}件</small>
+                    <span className="search-section-title">
+                      Sources<i>.</i>
+                    </span>
+                    <span className="search-section-subtitle">
+                      参照した資料
+                    </span>
+                    <small>{answer?.sources.length ?? 0}件</small>
                   </h3>
                   {answer?.sources.map((source, i) => (
                     <div className="source" key={source.id}>
@@ -606,7 +749,13 @@ export default function ConnectedWorkspace() {
                         <a
                           href={`/api/files/${source.file_id ?? source.fileId}`}
                         >
-                          原本をダウンロード
+                          原本をダウンロード{" "}
+                          <span
+                            className="search-round-arrow"
+                            aria-hidden="true"
+                          >
+                            →
+                          </span>
                         </a>
                       )}
                     </div>
@@ -618,6 +767,32 @@ export default function ConnectedWorkspace() {
                     </div>
                   )}
                 </div>
+                <div className="card search-recent">
+                  <h3>
+                    <span className="search-section-title">
+                      Recent<i>.</i>
+                    </span>
+                    <span className="search-section-subtitle">最近の質問</span>
+                  </h3>
+                  {workspace.questions.slice(0, 3).map((q) => (
+                    <button
+                      key={q.id}
+                      onClick={() => {
+                        setQuestion(q.question);
+                        setAnswer(q);
+                        setTurns([]);
+                      }}
+                    >
+                      {q.question}
+                      <span className="search-round-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    </button>
+                  ))}
+                  {!workspace.questions.length && (
+                    <p className="muted">まだ質問はありません。</p>
+                  )}
+                </div>
                 <div className="notice">
                   <Lock size={27} />
                   <p>
@@ -627,256 +802,84 @@ export default function ConnectedWorkspace() {
               </aside>
             </div>
           )}
-          {view === "files" && (
-            <>
-              <div className="dropzone upload-pending">
-                <div className="illustration">
-                  <Folder size={58} />
-                  <FileText size={35} />
-                </div>
-                <div>
-                  <h3>社内資料を、ひとつの場所に。</h3>
-                  <p>PDF・TXT・Markdown・CSVを選んで追加できます。</p>
-                  <small>
-                    2MB・100ページまで。スキャンPDFはOCR後に追加してください。
-                  </small>
-                  <label
-                    className="primary"
-                    style={{
-                      display: "inline-block",
-                      cursor: busy ? "wait" : "pointer",
-                    }}
-                  >
-                    {busy ? "資料を読み込み中…" : "資料をアップロード"}
-                    <input
-                      aria-label="資料をアップロード"
-                      type="file"
-                      accept=".pdf,.txt,.md,.csv"
-                      disabled={busy || !folderId}
-                      style={{
-                        position: "absolute",
-                        width: 1,
-                        height: 1,
-                        overflow: "hidden",
-                        clipPath: "inset(50%)",
-                      }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!file) return;
-                        run(async () => {
-                          if (file.size > 2 * 1024 * 1024)
-                            throw new Error("1ファイル2MBまでです");
-                          const form = new FormData();
-                          form.set("file", file);
-                          form.set("folderId", folderId);
-                          const response = await fetch("/api/uploads", {
-                            method: "POST",
-                            body: form,
-                            credentials: "same-origin",
-                          });
-                          const result = await response.json();
-                          if (!response.ok)
-                            throw Object.assign(
-                              new Error(
-                                result.error ?? "アップロードできませんでした",
-                              ),
-                              { status: response.status },
-                            );
-                          await refresh();
-                          setNotice(
-                            "資料を保存しました。本文を検索対象に追加し、監査ログを記録しました。",
-                          );
-                        });
-                      }}
-                    />
-                  </label>
-                </div>
-                <span className="destination">
-                  保存先：
-                  <b>
-                    {workspace.folders.find((f) => f.id === folderId)?.name ??
-                      "未選択"}
-                  </b>
-                </span>
-              </div>
-              <div className="folder-grid">
-                {workspace.folders.map((folder, i) => (
-                  <button
-                    className={
-                      "card folder-card " +
-                      (folder.id === folderId ? "selected-folder" : "")
-                    }
-                    key={folder.id}
-                    onClick={() => {
-                      setFolderId(folder.id);
-                      setAnswer(null);
-                      setTurns([]);
-                    }}
-                  >
-                    <Folder
-                      size={38}
-                      fill={
-                        folder.kind === "shared"
-                          ? "#ffcc48"
-                          : folder.kind === "owner"
-                            ? "#004aad"
-                            : "#91b5ea"
-                      }
-                      strokeWidth={0}
-                    />
-                    <b>{folder.name}</b>
-                    <small>
-                      {workspace.files.filter((f) => f.folder_id === folder.id)
-                        .length +
-                        workspace.pages.filter((p) => p.folder_id === folder.id)
-                          .length}
-                      件の資料
-                    </small>
-                  </button>
-                ))}
-              </div>
-              <div className="card table-card">
-                <div className="card-top">
-                  <h3>
-                    ファイル一覧{" "}
-                    <small>
-                      {
-                        workspace.files.filter((f) => f.folder_id === folderId)
-                          .length
-                      }
-                      件
-                    </small>
-                  </h3>
-                </div>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>ファイル名</th>
-                        <th>フォルダ</th>
-                        <th>種類</th>
-                        <th>読み込み状況</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {workspace.files
-                        .filter((f) => f.folder_id === folderId)
-                        .map((file) => (
-                          <tr key={file.id}>
-                            <td>
-                              <span className="file-title">
-                                <FileText size={18} />
-                                <a href={`/api/files/${file.id}`}>
-                                  <b>{file.name}</b>
-                                </a>
-                              </span>
-                            </td>
-                            <td>
-                              {
-                                workspace.folders.find(
-                                  (f) => f.id === file.folder_id,
-                                )?.name
-                              }
-                            </td>
-                            <td>
-                              <span
-                                className={"badge " + file.kind.toUpperCase()}
-                              >
-                                {file.kind.toUpperCase()}
-                              </span>
-                            </td>
-                            <td>
-                              <span
-                                className={
-                                  "pill " +
-                                  (file.status === "ready" ? "green" : "")
-                                }
-                              >
-                                {(
-                                  {
-                                    ready: "読込済",
-                                    processing: "読み込み中",
-                                    pending: "待機中",
-                                    failed: "読み込み失敗",
-                                  } as Record<string, string>
-                                )[file.status] ?? file.status}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!workspace.files.some((f) => f.folder_id === folderId) && (
-                  <div className="empty">
-                    <FileText size={32} />
-                    <p>このフォルダにファイルはありません。</p>
-                  </div>
-                )}
-              </div>
-              <div className="card knowledge-page-list">
-                <div className="card-top">
-                  <h3>ナレッジページ</h3>
-                  <button
-                    onClick={() => {
-                      setCurrent(null);
-                      setTitle("");
-                      setBody("");
-                      setVersions([]);
-                      setView("pages");
-                    }}
-                  >
-                    <Plus size={15} />
-                    新しいページ
-                  </button>
-                </div>
-                {workspace.pages
-                  .filter((p) => p.folder_id === folderId)
-                  .map((page) => (
-                    <button
-                      className="template"
-                      key={page.id}
-                      onClick={() => run(() => openPage(page.id))}
-                    >
-                      <FileText size={20} />
-                      <b>{page.title}</b>
-                      <span className="pill">第{page.current_version}版</span>
-                    </button>
-                  ))}
-              </div>
-            </>
+          {view === "files" && showUpload && (
+            <UploadWorkspace
+              folderId={folderId}
+              files={studioFiles}
+              onUpload={uploadFiles}
+              busy={busy}
+            />
           )}
+          {view === "files" && (
+            <FolderWorkspace
+              files={studioFiles}
+              onLoadPreview={loadFilePreview}
+            />
+          )}
+
+          {workspace.actor.role === "owner" && ADMIN_VIEWS.includes(view) && (
+            <AdminNavigation view={view} onNavigate={setView} />
+          )}
+          {workspace.actor.role === "owner" &&
+            ["admin", "unsolved"].includes(view) && (
+              <AdminOverview
+                members={workspace.members}
+                questions={workspace.questions}
+                logs={workspace.logs.map((log) => ({
+                  date: new Date(log.created_at).toLocaleString("ja-JP", {
+                    timeZone: "Asia/Tokyo",
+                  }),
+                  name:
+                    workspace.members.find(
+                      (member) => member.id === log.user_id,
+                    )?.name ?? "—",
+                  action: log.action,
+                  target: log.target,
+                }))}
+                onNavigate={setView}
+                onUpload={openUpload}
+                onlyUnsolved={view === "unsolved"}
+              />
+            )}
           {view === "pages" && (
             <div className="columns editor-layout">
-              <section className="card editor">
-                <div className="toolbar">
-                  <FileText size={17} />
-                  <b>ページを編集</b>
-                  <small>保存した内容が検索の対象になります</small>
-                </div>
-                <div className="editor-body">
-                  <input
-                    className="page-title"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="ページのタイトル"
-                    aria-label="ページタイトル"
-                  />
-                  <p className="muted page-meta">
-                    {current
-                      ? "第" + current.current_version + "版を編集中"
-                      : "新規ページ"}
-                  </p>
-                  <textarea
-                    aria-label="ページ本文"
-                    placeholder="社内ルールや手順を記入してください"
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                  />
-                </div>
-              </section>
-              <aside className="right-column">
+              <PageCollection
+                pages={workspace.pages.map((page) => ({
+                  id: page.id,
+                  title: page.title,
+                  folder:
+                    workspace.folders.find(
+                      (folder) => folder.id === page.folder_id,
+                    )?.name ?? "—",
+                  version: page.current_version,
+                }))}
+                currentId={current?.id}
+                onOpen={(id) => {
+                  void run(() => openPage(id));
+                }}
+                onNew={newPage}
+              />
+
+              <PageDocument
+                key={current?.id ?? "new"}
+                title={title}
+                body={body}
+                onTitle={setTitle}
+                onBody={setBody}
+                folder={
+                  workspace.folders.find((folder) => folder.id === folderId)
+                    ?.name ?? "未選択"
+                }
+                author={workspace.actor.name}
+                version={current?.current_version ?? 1}
+                saved={Boolean(
+                  current &&
+                  current.title === title &&
+                  (current.body?.text ?? "") === body,
+                )}
+              />
+              <details className="studio-page-options">
+                <summary>版の履歴・テンプレート</summary>
                 <div className="blue-card">
                   <small>検索への反映</small>
                   <h2>
@@ -965,7 +968,7 @@ export default function ConnectedWorkspace() {
                     閲覧できるフォルダのページだけを編集できます。保存時に版の履歴が残ります。
                   </p>
                 </div>
-              </aside>
+              </details>
             </div>
           )}
           {view === "logs" && (
