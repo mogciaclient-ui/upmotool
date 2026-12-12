@@ -35,10 +35,8 @@ test("本番画面はデモデータや権限切替を表示しない", async ({
   await expect(page.getByRole("heading", { name: "ログイン" })).toBeVisible();
   await expect(page.getByLabel("デモ権限")).toHaveCount(0);
   await expect(page.getByText("就業規則_2026年版.pdf")).toHaveCount(0);
-  await page.getByRole("button", { name: "kagimo.でログイン" }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "設定が必要" }),
-  ).toContainText("設定が必要");
+  await expect(page.getByRole("button", { name: "このPCのパスキーで認証" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({hasText:"設定が必要"})).toBeVisible();
 });
 test("接続画面の保存・競合表示（API応答をモック）", async ({ page }) => {
   await page.route("**/api/workspace", (route) =>

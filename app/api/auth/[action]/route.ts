@@ -1,7 +1,7 @@
+import {nativeLogin,upmoCallback} from "../../../../lib/server/native-auth";
 import { NextResponse } from "next/server";
 import {
   startLogin,
-  finishLogin,
   logout,
   withActor,
 } from "../../../../lib/server/auth";
@@ -14,6 +14,7 @@ export async function POST(
   try {
     sameOrigin(request);
     const { action } = await params;
+    if (action === "native")return await nativeLogin(request);
     if (action === "login")
       return NextResponse.json(
         { url: await startLogin() },
@@ -35,7 +36,7 @@ export async function GET(
   try {
     const { action } = await params;
     if (action === "callback")
-      return NextResponse.redirect(await finishLogin(request), 303);
+      return await upmoCallback(request);
     if (action === "me")
       return NextResponse.json(await withActor(async ({ actor }) => actor), {
         headers: { "Cache-Control": "no-store" },

@@ -1,4 +1,5 @@
 "use client";
+import {NativeKagimoLogin} from "./native-kagimo-login";
 import { ArrowUpRight, KeyRound, LoaderCircle, QrCode } from "lucide-react";
 
 function KnowledgeArt() {
@@ -125,20 +126,7 @@ export function LoginScreen({
             <p className="signin-action-caption">
               スマホのパスキーで、安全に。
             </p>
-            <button className="signin-submit" disabled={busy} onClick={onLogin}>
-              {busy ? (
-                <>
-                  <LoaderCircle size={18} className="signin-spinner" />
-                  認証画面を開いています
-                </>
-              ) : (
-                <>
-                  kagimo.でログイン
-                  <ArrowUpRight size={19} />
-                </>
-              )}
-            </button>
-            <p className="signin-action-note">kagimo. の認証画面に移動します</p>
+            <NativeKagimoLogin endpoint="/api/auth/native" buttonClass="signin-submit"/>
           </div>
           {error && (
             <p className="signin-error" role="alert">
@@ -149,8 +137,8 @@ export function LoginScreen({
             <li>
               <span>1</span>
               <div>
-                <strong>kagimo. の認証画面を開く</strong>
-                <p>上の「kagimo.でログイン」を選びます</p>
+                <strong>この画面でログイン方法を選ぶ</strong>
+                <p>スマホのQR、またはPCのパスキーを選びます</p>
               </div>
             </li>
             <li>
@@ -164,7 +152,7 @@ export function LoginScreen({
               <span>3</span>
               <div>
                 <strong>承認すると、upmo にログイン</strong>
-                <p>本人確認が完了すると、この画面に戻ります</p>
+                <p>本人確認が完了すると、この画面で利用できます</p>
               </div>
             </li>
           </ol>
