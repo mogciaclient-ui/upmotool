@@ -411,3 +411,104 @@ test("社員にはAdmin入口と社長フォルダを出さない", async ({ pag
   await page.getByRole("button", { name: "資料を追加", exact: true }).click();
   await expect(page.getByRole("radiogroup")).toHaveCount(0);
 });
+
+test("日本語の見出しと通常の履歴を表示し、検証用質問と回答のMarkdown記号を出さない", async ({
+  page,
+}) => {
+  const answer = {
+    id: "normal-question",
+    question: "申請方法は？",
+    answer:
+      "## 申請手順\n**金曜日**までに申請してください。[1]\n- `領収書`を添付します。",
+    sources: [
+      { id: "source1", name: "申請手順", body: "**領収書**が必要です。" },
+    ],
+  };
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: {
+        ...workspace,
+        questions: [
+          { ...answer, id: "fixture1", question: "ReleasePanda approver name" },
+          { ...answer, id: "fixture2", question: "BudgetPenguin" },
+          answer,
+        ],
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.locator("h1")).toContainText("ナレッジ検索");
+  await expect(page.locator(".search-section-title")).toHaveText([
+    "参照した資料.",
+    "最近の質問.",
+  ]);
+  await expect(page.getByText("ReleasePanda", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("BudgetPenguin", { exact: false })).toHaveCount(
+    0,
+  );
+  await page
+    .locator(".search-recent")
+    .getByRole("button", { name: "申請方法は？" })
+    .click();
+  await expect(page.locator(".answer-body")).toContainText(
+    "金曜日までに申請してください。[1]",
+  );
+  await expect(page.locator(".answer-body")).not.toContainText("**");
+  await expect(page.locator(".answer-body")).not.toContainText("##");
+  await expect(page.locator(".source")).toContainText("領収書が必要です。");
+});
+
+test("QR認証完了後は文書全体を再読み込みせず、権限確認した画面へ切り替わる", async ({
+  page,
+}) => {
+  let authenticated = false,
+    workspaceCalls = 0,
+    authenticatedWorkspaceCalls = 0,
+    polls = 0,
+    documentRequests = 0;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      documentRequests++;
+  });
+  await page.route("**/api/workspace", (route) => {
+    workspaceCalls++;
+    if (authenticated) authenticatedWorkspaceCalls++;
+    return authenticated
+      ? route.fulfill({ json: workspace })
+      : route.fulfill({ status: 401, json: { error: "ログインしてください" } });
+  });
+  await page.route("**/api/auth/native", (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === "qr")
+      return route.fulfill({
+        json: {
+          id: "qr-test",
+          number: 42,
+          qr: "data:image/png;base64,iVBORw0KGgo=",
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        },
+      });
+    if (input.action === "poll") {
+      polls++;
+      authenticated = polls >= 2;
+      return route.fulfill({
+        json: { status: authenticated ? "complete" : "scanned" },
+      });
+    }
+    return route.fulfill({
+      status: 400,
+      json: { error: "Unexpected request" },
+    });
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "ナレッジ検索", exact: true }),
+  ).toBeVisible();
+  expect(polls).toBe(2);
+  expect(workspaceCalls).toBeGreaterThanOrEqual(2);
+  expect(authenticatedWorkspaceCalls).toBe(1);
+  expect(documentRequests).toBe(1);
+  await expect(page.getByRole("tablist", { name: "ログイン方法" })).toHaveCount(
+    0,
+  );
+});

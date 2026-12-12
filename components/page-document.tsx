@@ -126,7 +126,7 @@ export function PageDocument({
         </div>
       </div>
       <div className="page-document-sheet">
-        <div className="search-kicker">PAGE · {folder}</div>
+        <div className="search-kicker">ページ · {folder}</div>
         <input
           className="page-document-title"
           aria-label="ページタイトル"
@@ -153,7 +153,7 @@ export function PageDocument({
           <DocumentBody body={body} />
         )}
         <div className="page-document-memo">
-          <b>MEMO</b>
+          <b>メモ</b>
           <span>保存したページの内容もAIの検索対象になります。</span>
         </div>
       </div>

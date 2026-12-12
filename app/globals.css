@@ -5757,3 +5757,11 @@ table {
 .studio-upload-layout {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* Japanese interface headings use the Japanese text font. */
+.search-title-line h1,
+.search-nav-label strong,
+.search-section-title,
+.search-kicker {
+  font-family: var(--font-noto-sans-jp), sans-serif !important;
+}

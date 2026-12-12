@@ -229,10 +229,10 @@ export function SearchPageTitle({ count }: { count: number }) {
   return (
     <div className="search-page-title">
       <div>
-        <div className="search-kicker">KNOWLEDGE · ASK YOUR COMPANY</div>
+        <div className="search-kicker">社内の資料から回答</div>
         <div className="search-title-line">
           <h1 aria-label="ナレッジ検索">
-            Search<span>.</span>
+            ナレッジ検索<span>.</span>
           </h1>
           <p>社内の資料に、なんでも聞く</p>
         </div>
@@ -244,20 +244,20 @@ export function SearchPageTitle({ count }: { count: number }) {
   );
 }
 export function SearchNavLabel({ id, label }: { id: string; label: string }) {
-  const english: Record<string, string> = {
-    search: "Search",
-    upload: "Upload",
-    pages: "Pages",
-    files: "Folders",
-    logs: "Logs",
+  const titles: Record<string, string> = {
+    search: "検索",
+    upload: "資料を追加",
+    pages: "ページ",
+    files: "資料一覧",
+    logs: "アクセスログ",
     members: "管理",
-    backup: "Backup",
-    scan: "Security",
+    backup: "バックアップ",
+    scan: "安全管理",
   };
   return (
     <span className="search-nav-label">
       <strong>
-        {english[id] ?? label}
+        {titles[id] ?? label}
         <i>.</i>
       </strong>
       <small>{label}</small>

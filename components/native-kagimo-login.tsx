@@ -115,7 +115,10 @@ export function NativeKagimoLogin({
         }
         if (result.status === "scanned")
           setStatus("スマホで本人確認してください");
-        timer = setTimeout(() => void poll(), 1500);
+        timer = setTimeout(
+          () => void poll(),
+          result.status === "scanned" ? 500 : 1000,
+        );
       } catch (e) {
         if (!stopped && mounted.current) {
           setQR(null);
@@ -126,7 +129,7 @@ export function NativeKagimoLogin({
         }
       }
     };
-    timer = setTimeout(() => void poll(), 1500);
+    void poll();
     return () => {
       stopped = true;
       clearTimeout(timer);

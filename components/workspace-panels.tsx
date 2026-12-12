@@ -32,27 +32,27 @@ const pageNames: Record<
   { title: string; description: string; kicker: string; label: string }
 > = {
   files: {
-    title: "Folders",
+    title: "資料一覧",
     description: "追加した資料を一覧で確認",
-    kicker: "FOLDERS · ALL YOUR FILES",
+    kicker: "資料の管理",
     label: "ファイル・フォルダ",
   },
   pages: {
-    title: "Pages",
+    title: "ナレッジページ",
     description: "upmo.の中で書ける社内マニュアル",
-    kicker: "KNOWLEDGE PAGES · WRITE IT DOWN",
+    kicker: "社内の知識をまとめる",
     label: "ナレッジページ",
   },
   upload: {
-    title: "Upload",
+    title: "資料を追加",
     description: "資料を追加すると、AIが答えられることが増えます",
-    kicker: "UPLOAD · ADD TO KNOWLEDGE",
+    kicker: "資料を追加",
     label: "資料を追加",
   },
   admin: {
     title: "管理",
     description: "権限・ログ・安全の管理",
-    kicker: "MANAGEMENT · ONLY FOR THE PRESIDENT",
+    kicker: "権限・ログ・安全の管理",
     label: "管理",
   },
 };
@@ -72,7 +72,6 @@ export function WorkspaceHeading({ view }: { view: string }) {
   );
 }
 export function PanelTitle({
-  english,
   children,
 }: {
   english: string;
@@ -81,10 +80,9 @@ export function PanelTitle({
   return (
     <h3>
       <span className="search-section-title">
-        {english}
+        {children}
         <i>.</i>
       </span>
-      <span className="search-section-subtitle">{children}</span>
     </h3>
   );
 }
@@ -307,7 +305,7 @@ export function FolderWorkspace({
         </div>
       </section>
       <aside className="card studio-file-detail studio-reader-detail">
-        <div className="search-kicker">FILE · 選択中</div>
+        <div className="search-kicker">選択中の資料</div>
         {selected ? (
           <>
             <h3>
@@ -480,14 +478,10 @@ export function AdminOverview({
       {!onlyUnsolved && (
         <div className="stats studio-admin-stats">
           {[
-            ["USERS · 利用者", members.length, "登録メンバー"],
-            ["QUESTIONS · 質問", questions.length, "現在閲覧できる質問"],
-            [
-              "UNANSWERED · 参照元なし",
-              unresolved.length,
-              "資料を追加して回答を充実",
-            ],
-            ["BACKUP · 最終バックアップ", "未接続", "自動バックアップ未設定"],
+            ["利用者", members.length, "登録メンバー"],
+            ["質問", questions.length, "現在閲覧できる質問"],
+            ["参照元なし", unresolved.length, "資料を追加して回答を充実"],
+            ["最終バックアップ", "未接続", "自動バックアップ未設定"],
           ].map(([label, value, note], index) => (
             <div className={index === 2 ? "blue-card" : "card"} key={label}>
               <small>{label}</small>

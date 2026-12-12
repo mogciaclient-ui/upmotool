@@ -26,11 +26,13 @@ function Robot({ className }: { className?: string }) {
 export function LoginScreen({
   error,
   onLogin,
+  onAuthenticated,
   preview = false,
 }: {
   busy: boolean;
   error: string;
   onLogin: () => void;
+  onAuthenticated?: () => Promise<void>;
   preview?: boolean;
 }) {
   return (
@@ -63,6 +65,7 @@ export function LoginScreen({
         <div className="signin-card">
           <NativeKagimoLogin
             endpoint="/api/auth/native"
+            onSuccess={onAuthenticated}
             buttonClass="signin-submit"
             preview={preview}
           />

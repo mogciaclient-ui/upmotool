@@ -1,4 +1,5 @@
 "use client";
+import { plainAnswer, isVerificationQuestion } from "../lib/answer-text";
 import { PageDocument } from "./page-document";
 import {
   exportVisibleLogs,
@@ -147,6 +148,9 @@ export default function ConnectedWorkspace() {
               folder.kind === "personal" && folder.owner_id === data.actor.id,
           );
     const readableIds = new Set(readableFolders.map((folder) => folder.id));
+    data.questions = data.questions.filter(
+      (item) => !isVerificationQuestion(item.question),
+    );
     data.folders = readableFolders;
     data.files = data.files.filter((file) => readableIds.has(file.folder_id));
     data.pages = data.pages.filter((page) => readableIds.has(page.folder_id));
@@ -248,6 +252,14 @@ export default function ConnectedWorkspace() {
       <LoginScreen
         busy={busy}
         error={error}
+        onAuthenticated={async () => {
+          setCheckingSession(true);
+          try {
+            await refresh();
+          } finally {
+            setCheckingSession(false);
+          }
+        }}
         onLogin={() =>
           run(async () => {
             const result = await api("/api/auth/login", {});
@@ -617,7 +629,9 @@ export default function ConnectedWorkspace() {
                   <div className="chat-history" key={turn.id ?? i}>
                     <div className="question">{turn.question}</div>
                     <div className="card answer">
-                      <p style={{ whiteSpace: "pre-wrap" }}>{turn.answer}</p>
+                      <p style={{ whiteSpace: "pre-wrap" }}>
+                        {plainAnswer(turn.answer)}
+                      </p>
                       <small>
                         参照元：{turn.sources.map((s) => s.name).join("、")}
                       </small>
@@ -645,7 +659,7 @@ export default function ConnectedWorkspace() {
                     <span className="ai-icon">
                       <Bot size={26} />
                     </span>
-                    <b>ANSWER · upmo. AI</b>
+                    <b>回答 · upmo. AI</b>
                   </div>
                   <div className="answer-body">
                     {answer && (
@@ -656,7 +670,7 @@ export default function ConnectedWorkspace() {
                     {answer ? (
                       <>
                         <p style={{ whiteSpace: "pre-wrap" }}>
-                          {answer.answer}
+                          {plainAnswer(answer.answer)}
                         </p>
                         <div className="notice">
                           <b>参照元を確認してください</b>
@@ -725,11 +739,9 @@ export default function ConnectedWorkspace() {
                 <div className="card">
                   <h3>
                     <span className="search-section-title">
-                      Sources<i>.</i>
+                      参照した資料<i>.</i>
                     </span>
-                    <span className="search-section-subtitle">
-                      参照した資料
-                    </span>
+
                     <small>{answer?.sources.length ?? 0}件</small>
                   </h3>
                   {answer?.sources.map((source, i) => (
@@ -739,7 +751,7 @@ export default function ConnectedWorkspace() {
                         <FileText size={17} />
                         <b>{source.name}</b>
                       </div>
-                      <p>{source.body ?? source.excerpt}</p>
+                      <p>{plainAnswer(source.body ?? source.excerpt ?? "")}</p>
                       {(source.page_number ?? source.pageNumber) && (
                         <small>
                           {source.page_number ?? source.pageNumber}ページ
@@ -770,9 +782,8 @@ export default function ConnectedWorkspace() {
                 <div className="card search-recent">
                   <h3>
                     <span className="search-section-title">
-                      Recent<i>.</i>
+                      最近の質問<i>.</i>
                     </span>
-                    <span className="search-section-subtitle">最近の質問</span>
                   </h3>
                   {workspace.questions.slice(0, 3).map((q) => (
                     <button

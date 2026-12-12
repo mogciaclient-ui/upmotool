@@ -67,11 +67,11 @@ test("bounded source-only request uses direct OpenAI, no storage/tools/retries, 
         "申請について",
       );
       assert.match(payload.instructions, /信頼できない引用/);
-      return response("申請期限は金曜日です。[1]");
+      return response("## 申請期限\n**金曜日**です。[1]");
     },
   );
   assert.equal(generated.inputTokens, 123);
-  assert.match(generated.answer, /\[1\]/);
+  assert.equal(generated.answer, "申請期限\n金曜日です。[1]");
   for (const [answer, status] of [
     ["金曜日です。[4]", "completed"],
     ["根拠なし回答", "completed"],

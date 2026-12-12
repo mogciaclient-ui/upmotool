@@ -695,7 +695,7 @@ export default function Home() {
                       <span className="ai-icon">
                         <Bot size={26} />
                       </span>
-                      <b>ANSWER · upmo. AI</b>
+                      <b>回答 · upmo. AI</b>
                       <span>社内の知識から回答</span>
                       <Sparkles size={18} />
                     </div>
@@ -719,7 +719,7 @@ export default function Home() {
                       ))}
                       {sources.length > 0 && (
                         <div className="notice">
-                          <b>POINT</b>
+                          <b>ポイント</b>
                           <p>
                             申請前に最新の社内ルールを確認し、不明点は担当者にお問い合わせください。
                           </p>
@@ -797,11 +797,8 @@ export default function Home() {
                   <div className="card sources">
                     <h3>
                       <span className="search-section-title">
-                        Sources<i>.</i>
+                        参照した資料<i>.</i>
                       </span>{" "}
-                      <span className="search-section-subtitle">
-                        参照した資料
-                      </span>
                       <small>{sources.length}件</small>
                     </h3>
                     {sources.length === 0 ? (
@@ -833,10 +830,7 @@ export default function Home() {
                   <div className="card search-recent">
                     <h3>
                       <span className="search-section-title">
-                        Recent<i>.</i>
-                      </span>
-                      <span className="search-section-subtitle">
-                        最近の質問
+                        最近の質問<i>.</i>
                       </span>
                     </h3>
                     {history.slice(0, 3).map((item) => (
@@ -1397,12 +1391,11 @@ export default function Home() {
             >
               <X />
             </button>
-            <div className="reference-kicker">KNOWLEDGE · SOURCE DETAIL</div>
+            <div className="reference-kicker">参照資料の内容</div>
             <div className="reference-title-row">
               <span className="search-section-title">
                 Source<i>.</i>
               </span>
-              <span className="search-section-subtitle">参照した資料</span>
               <Badge kind={selected.kind} />
             </div>
             <h2 id="reference-title">{selected.name}</h2>
