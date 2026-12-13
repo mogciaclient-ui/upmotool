@@ -803,12 +803,15 @@ export default function ConnectedWorkspace() {
                   {!workspace.questions.length && (
                     <p className="muted">まだ質問はありません。</p>
                   )}
-                </div>
-                <div className="notice">
-                  <Lock size={27} />
-                  <p>
-                    あなたが閲覧できるフォルダの中だけから検索しています。他の社員の個人フォルダは検索対象外です。
-                  </p>
+
+                  <div className="notice">
+                    <Lock size={27} />
+                    <p>
+                      {workspace.actor.role === "owner"
+                        ? "社内の資料を閲覧・検索できます。"
+                        : "自分の資料だけを閲覧・検索できます。"}
+                    </p>
+                  </div>
                 </div>
               </aside>
             </div>

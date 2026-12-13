@@ -512,3 +512,50 @@ test("QR認証完了後は文書全体を再読み込みせず、権限確認し
     0,
   );
 });
+
+test("最近の質問の下端をチャット欄に揃え、添付ロゴのアイコンを配信する", async ({
+  page,
+  request,
+}, testInfo) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: workspace }),
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "ナレッジ検索", exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(async () =>
+      page.locator(".search-layout").evaluate((node) => {
+        const chat = node
+          .querySelector(":scope > section")!
+          .getBoundingClientRect();
+        const recent = node
+          .querySelector(".search-recent")!
+          .getBoundingClientRect();
+        return Math.abs(chat.bottom - recent.bottom);
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+  await expect(page.locator(".search-recent")).toContainText(
+    "社内の資料を閲覧・検索できます。",
+  );
+  const favicon = page.locator('link[rel="icon"][type="image/x-icon"]');
+  await expect(favicon).toHaveAttribute("href", /favicon.ico/);
+  for (const path of ["/favicon.ico", "/icon.png", "/apple-icon.png"]) {
+    const response = await request.get(path);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toMatch(/image\//);
+  }
+  await page.screenshot({
+    path: testInfo.outputPath("search-card-alignment.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

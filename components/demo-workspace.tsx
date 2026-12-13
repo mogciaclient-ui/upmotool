@@ -850,12 +850,13 @@ export default function Home() {
                     {!history.length && (
                       <p className="muted">まだ質問はありません。</p>
                     )}
-                  </div>
-                  <div className="notice privacy">
-                    <Lock size={22} />
-                    <p>
-                      あなたが閲覧できるフォルダの中だけから回答しています。権限のない資料は検索対象外です。
-                    </p>
+
+                    <div className="notice privacy">
+                      <Lock size={22} />
+                      <p>
+                        あなたが閲覧できるフォルダの中だけから回答しています。権限のない資料は検索対象外です。
+                      </p>
+                    </div>
                   </div>
                 </aside>
               </div>
