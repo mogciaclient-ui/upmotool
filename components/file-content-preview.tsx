@@ -8,9 +8,11 @@ export function FileContentPreview({
   version,
   pages: initialPages,
   onLoad,
+  paginated = true,
 }: {
   fileId: string;
   version?: number;
+  paginated?: boolean;
   pages?: PreviewPage[];
   onLoad?: (id: string, signal: AbortSignal) => Promise<FilePreview>;
 }) {
@@ -156,7 +158,9 @@ export function FileContentPreview({
           segments.push(page.text.slice(offset));
           return (
             <section className="file-content-page" key={page.page}>
-              <div className="file-content-page-number">{page.page}ページ</div>
+              <div className="file-content-page-number">
+                {paginated ? `${page.page}ページ` : "本文"}
+              </div>
               <div>{segments}</div>
             </section>
           );

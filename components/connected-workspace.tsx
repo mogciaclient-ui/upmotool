@@ -739,11 +739,12 @@ export default function ConnectedWorkspace() {
                         <b>{source.name}</b>
                       </div>
                       <p>{plainAnswer(source.body ?? source.excerpt ?? "")}</p>
-                      {(source.page_number ?? source.pageNumber) && (
-                        <small>
-                          {source.page_number ?? source.pageNumber}ページ
-                        </small>
-                      )}
+                      {(source.page_number ?? source.pageNumber) &&
+                        !/\.docx$/i.test(source.name) && (
+                          <small>
+                            {source.page_number ?? source.pageNumber}ページ
+                          </small>
+                        )}
                       {(source.file_id ?? source.fileId) && (
                         <a
                           href={`/api/files/${source.file_id ?? source.fileId}`}

@@ -107,11 +107,12 @@ begin
  perform private.api_limit('upload:'||actor.id::text,5);return '{}'::jsonb;
  elsif p_operation='file.upload' then
  if not private.folder_write((args->>'folderId')::uuid) then raise exception 'folder_denied' using errcode='42501';end if;
- if coalesce(length(args->>'name'),0) not between 1 and 200 or args->>'name' ~ '[\x00-\x1f/\\]' or coalesce(args->>'kind','') not in('pdf','txt','md','csv') or jsonb_typeof(args->'chunks') is distinct from 'array' then raise exception 'invalid_file' using errcode='22023';end if;
+ if coalesce(length(args->>'name'),0) not between 1 and 200 or args->>'name' ~ '[\x00-\x1f/\\]' or coalesce(args->>'kind','') not in('pdf','docx','txt','md','csv') or jsonb_typeof(args->'chunks') is distinct from 'array' then raise exception 'invalid_file' using errcode='22023';end if;
  if jsonb_array_length(args->'chunks') not between 1 and 200 then raise exception 'invalid_chunks' using errcode='22023';end if;
  raw_file:=decode(args->>'content','base64');
  if raw_file is null or octet_length(raw_file) not between 1 and 2097152 then raise exception 'invalid_file_size' using errcode='22023';end if;
  if args->>'kind'='pdf' and substring(raw_file from 1 for 5)<>convert_to('%PDF-','UTF8') then raise exception 'invalid_pdf' using errcode='22023';end if;
+ if args->>'kind'='docx' and substring(raw_file from 1 for 4)<>decode('504b0304','hex') then raise exception 'invalid_docx' using errcode='22023';end if;
  if (select coalesce(sum(length(value->>'body')),0) from jsonb_array_elements(args->'chunks'))>120000 then raise exception 'invalid_text_size' using errcode='22023';end if;
  for part in select value from jsonb_array_elements(args->'chunks') loop
  if coalesce(length(btrim(part->>'body')),0) not between 1 and 1200 or part->>'page' is null or (part->>'page')::int not between 1 and 100 then raise exception 'invalid_chunk' using errcode='22023';end if;

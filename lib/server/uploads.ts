@@ -10,14 +10,59 @@ export async function parseDocument(
   data: Uint8Array,
 ): Promise<{ kind: string; pages: ExtractedPage[] }> {
   const kind = name.split(".").pop()?.toLowerCase();
-  if (!kind || !["pdf", "txt", "md", "csv"].includes(kind))
+  if (!kind || !["pdf", "docx", "txt", "md", "csv"].includes(kind))
     throw new AppError(
       415,
       "unsupported_file",
-      "PDF・TXT・Markdown・CSVに対応しています",
+      "PDF・DOCX・TXT・Markdown・CSVに対応しています",
     );
   if (!data.length || data.length > MAX_UPLOAD_BYTES)
     throw new AppError(413, "file_size", "1ファイル2MBまでです");
+  if (kind === "docx") {
+    const pages = await new Promise<ExtractedPage[]>((resolve, reject) => {
+      const worker = new Worker(
+        join(process.cwd(), "lib/server/docx-worker.mjs"),
+        {
+          workerData: { data },
+          execArgv: [],
+          resourceLimits: { maxOldGenerationSizeMb: 192 },
+        },
+      );
+      let done = false;
+      const timer = setTimeout(() => finish("timeout"), 15000);
+      function finish(error?: string, pages?: ExtractedPage[]) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        void worker.terminate();
+        const messages: Record<string, string> = {
+          size: "DOCXの展開サイズが上限を超えています。画像や埋め込みを減らしてください",
+          text: "抽出本文は12万文字までです",
+          empty:
+            "DOCXから本文を読み取れませんでした。画像だけの文書には対応していません",
+          timeout:
+            "DOCXの解析に時間がかかりすぎました。小さい文書をお試しください",
+          invalid:
+            "DOCXを解析できません。パスワード保護や破損、ファイル形式を確認してください",
+        };
+        if (error)
+          reject(
+            new AppError(
+              422,
+              "docx_parse_failed",
+              messages[error] ?? messages.invalid,
+            ),
+          );
+        else resolve(pages!);
+      }
+      worker.once("message", (result) => finish(result.error, result.pages));
+      worker.once("error", () => finish("invalid"));
+      worker.once("exit", () => {
+        if (!done) finish("invalid");
+      });
+    });
+    return { kind, pages };
+  }
   if (kind === "pdf") {
     if (Buffer.from(data.subarray(0, 5)).toString() !== "%PDF-")
       throw new AppError(400, "invalid_pdf", "PDF形式を確認してください");

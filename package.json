@@ -15,12 +15,14 @@
     "verify:api": "node --env-file=.env.local --conditions=react-server --import tsx scripts/verify-api.ts"
   },
   "dependencies": {
+    "fflate": "0.8.4",
     "lucide-react": "0.468.0",
     "next": "16.5.0",
     "openid-client": "^6.8.4",
     "pdf-parse": "2.4.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "saxes": "6.0.0",
     "server-only": "^0.0.1"
   },
   "devDependencies": {

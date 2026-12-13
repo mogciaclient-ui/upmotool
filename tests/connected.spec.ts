@@ -378,7 +378,7 @@ test("資料一覧で本人の保存先へ追加し、複数ファイルの成�
   expect(destinations).toHaveLength(2);
   expect(destinations.every((body) => body.includes(folder.id))).toBe(true);
   await page.getByLabel("資料をアップロード", { exact: true }).setInputFiles({
-    name: "unsupported.docx",
+    name: "unsupported.doc",
     mimeType: "application/octet-stream",
     buffer: Buffer.from("invalid"),
   });

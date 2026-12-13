@@ -250,3 +250,34 @@ test("資料内の検索で右カードだけをスクロールし、一致箇�
     )
     .toBe(true);
 });
+
+test("DOCXを追加し、表の本文を検索・参照できる", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
+  await page
+    .getByLabel("資料をアップロード", { exact: true })
+    .setInputFiles("tests/fixtures/upload-guide.docx");
+  await expect(page.locator(".studio-upload-result")).toContainText(
+    "デモに追加済み",
+  );
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "upload-guide.docx", exact: true })
+    .click();
+  await expect(page.locator(".file-content-scroll")).toContainText("翌月5日");
+  await expect(page.locator(".file-content-scroll")).toContainText(
+    "領収書と利用日",
+  );
+  await expect(page.locator(".file-content-page-number")).toHaveText("本文");
+  await page.getByLabel("資料内を検索").fill("領収書と利用日");
+  await page
+    .locator(".file-content-find")
+    .getByRole("button", { name: "検索", exact: true })
+    .click();
+  await expect(page.locator("mark.active")).toHaveText("領収書と利用日");
+});

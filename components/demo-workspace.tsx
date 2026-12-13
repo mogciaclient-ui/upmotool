@@ -318,14 +318,14 @@ export default function Home() {
       )
         continue;
       let pages: { page: number; text: string }[] = [];
-      if (ext === "pdf") {
+      if (["pdf", "docx"].includes(ext)) {
         const form = new FormData();
         form.set("file", f);
         const response = await fetch("/api/local/document-preview", {
           method: "POST",
           body: form,
         });
-        if (!response.ok) throw new Error("PDFの本文を読み込めませんでした");
+        if (!response.ok) throw new Error("資料の本文を読み込めませんでした");
         pages = (await response.json()).pages;
       } else if (["txt", "md", "csv"].includes(ext))
         pages = [{ page: 1, text: await f.text() }];

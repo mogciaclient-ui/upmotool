@@ -122,10 +122,10 @@ export function UploadWorkspace({
     const invalid = list.find(
       (file) =>
         file.size > 2 * 1024 * 1024 ||
-        !/^.+\.(pdf|txt|md|csv)$/i.test(file.name),
+        !/^.+\.(pdf|docx|txt|md|csv)$/i.test(file.name),
     );
     if (invalid) {
-      setError("PDF・TXT・Markdown・CSV、1ファイル2MBまで選択できます。");
+      setError("PDF・DOCX・TXT・Markdown・CSV、1ファイル2MBまで選択できます。");
       return;
     }
     setPending(true);
@@ -182,7 +182,7 @@ export function UploadWorkspace({
             <Upload size={30} />
           </div>
           <h2>ここにファイルをドラッグ＆ドロップ</h2>
-          <p>PDF・TXT・Markdown・CSV（1ファイル2MBまで）</p>
+          <p>PDF・DOCX・TXT・Markdown・CSV（1ファイル2MBまで）</p>
           <small>
             PDFは100ページまで。画像のPDFは文字認識後に追加してください。
           </small>
@@ -197,7 +197,7 @@ export function UploadWorkspace({
             ref={input}
             type="file"
             multiple
-            accept=".pdf,.txt,.md,.csv"
+            accept=".pdf,.docx,.txt,.md,.csv"
             aria-label="資料をアップロード"
             hidden
             disabled={disabled}
@@ -316,6 +316,7 @@ export function FolderWorkspace({
               key={selected.id}
               fileId={selected.id}
               version={selected.version}
+              paginated={!/\.docx$/i.test(selected.name)}
               pages={selected.pages}
               onLoad={onLoadPreview}
             />

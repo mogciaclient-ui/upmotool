@@ -68,6 +68,20 @@ async function initialize() {
       "utf8",
     ),
   );
+  // Exercise the upgrade against the previous allow-list while preserving the live RPC body.
+  const original = (
+    await db.query(
+      "select pg_get_functiondef('public.upmo_rpc(text,text,bigint,uuid,text)'::regprocedure) as definition",
+    )
+  ).rows[0].definition;
+  await db.exec(
+    original.replace(
+      "not in('pdf','docx','txt','md','csv')",
+      "not in('pdf','txt','md','csv')",
+    ),
+  );
+  await db.exec(await readFile("database/docx-upload.sql", "utf8"));
+  await db.exec(await readFile("database/docx-upload.sql", "utf8"));
   await db.query("insert into private.rpc_config(signing_key) values($1)", [
     key,
   ]);
@@ -254,6 +268,36 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       call("file.upload", { ...filePayload, tokenHash: foreignToken }),
       /folder_denied/,
     );
+    const docxPayload = {
+      ...filePayload,
+      name: "手順.docx",
+      kind: "docx",
+      content: (await readFile("tests/fixtures/upload-guide.docx")).toString(
+        "base64",
+      ),
+      chunks: [{ page: 1, body: "旅費精算は翌月5日までです。" }],
+    };
+    await assert.rejects(
+      call("file.upload", { ...docxPayload, tokenHash: memberToken }),
+      /folder_denied/,
+    );
+    await assert.rejects(
+      call("file.upload", {
+        ...docxPayload,
+        content: Buffer.from("invalid").toString("base64"),
+      }),
+      /invalid_docx/,
+    );
+    const docx = await call("file.upload", docxPayload);
+    assert.equal(docx.status, "ready");
+    assert.deepEqual(
+      Buffer.from(
+        (await call("file.download", { tokenHash: ownerToken, id: docx.id }))
+          .content,
+        "base64",
+      ),
+      Buffer.from(docxPayload.content, "base64"),
+    );
     const uploaded = await call("file.upload", filePayload);
     assert.equal(uploaded.status, "ready");
     const downloaded = await call("file.download", {
@@ -271,7 +315,7 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
           tokenHash: ownerToken,
           folderId: uploadFolder.id,
         })
-      )[0].page_number,
+      ).find((source) => source.file_id === uploaded.id).page_number,
       2,
     );
     assert.equal(
