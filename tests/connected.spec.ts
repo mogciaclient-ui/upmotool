@@ -559,3 +559,31 @@ test("最近の質問の下端をチャット欄に揃え、添付ロゴのア�
     ),
   ).toBe(true);
 });
+
+test("月額上限では待機を促さず、勝手に再試行しない", async ({ page }) => {
+  let asks = 0;
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: { ...workspace, aiEnabled: true } }),
+  );
+  await page.route("**/api/actions", (route) => {
+    asks++;
+    return route.fulfill({
+      status: 429,
+      json: {
+        code: "ai_monthly_budget",
+        error:
+          "今月のAI利用上限に達しました。翌月に再開するか、管理者に利用枠を確認してください。",
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByLabel("質問", { exact: true }).fill("申請期限は？");
+  await page.getByRole("button", { name: "AIに質問", exact: true }).click();
+  await expect(page.locator(".notice[role=alert]")).toContainText(
+    "今月のAI利用上限",
+  );
+  await expect(page.locator(".notice[role=alert]")).not.toContainText(
+    "しばらく待って",
+  );
+  expect(asks).toBe(1);
+});

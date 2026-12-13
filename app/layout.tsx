@@ -13,6 +13,7 @@ const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-space-grotesk",
+  preload: false,
 });
 export const metadata: Metadata = {
   metadataBase: new URL(PRODUCTION_ORIGIN),

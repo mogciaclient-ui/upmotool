@@ -82,6 +82,8 @@ async function initialize() {
   );
   await db.exec(await readFile("database/docx-upload.sql", "utf8"));
   await db.exec(await readFile("database/docx-upload.sql", "utf8"));
+  await db.exec(await readFile("database/ai-approved-quota.sql", "utf8"));
+  await db.exec(await readFile("database/ai-monthly-budget.sql", "utf8"));
   await db.query("insert into private.rpc_config(signing_key) values($1)", [
     key,
   ]);
@@ -393,6 +395,18 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       }),
       /source_changed/,
     );
+    await assert.rejects(
+      call("question.ai.reserve", {
+        tokenHash: memberToken,
+        question: "No budget configured",
+        sourceIds: chunks.map((c) => c.id),
+      }),
+      /ai_budget_not_configured/,
+    );
+    await db.query(
+      "insert into private.ai_monthly_budgets(company_id,monthly_limit_usd) values($1,5)",
+      [co],
+    );
     // AI reservations are atomic and shared across the company, including multiple users.
     const reserved = await call("question.ai.reserve", {
       tokenHash: memberToken,
@@ -471,7 +485,42 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       tokenHash: memberToken,
       folderId: shared,
     });
-    for (let i = 0; i < 18; i++) {
+    const approvalKey = "test-additional-approval-20261214";
+    await db.query(
+      "insert into private.ai_verification_quotas(company_id,verification_key,max_requests,approved_ceiling_usd) values($1,$2,4,0.10)",
+      [co, approvalKey],
+    );
+    for (let i = 0; i < 4; i++)
+      await call("question.ai.reserve", {
+        tokenHash: i % 2 ? ownerToken : memberToken,
+        question: "Approved question",
+        sourceIds: freshChunks.map((c) => c.id),
+        verificationKey: approvalKey,
+      });
+    await assert.rejects(
+      call("question.ai.reserve", {
+        tokenHash: ownerToken,
+        question: "Beyond approval",
+        sourceIds: freshChunks.map((c) => c.id),
+        verificationKey: approvalKey,
+      }),
+      /ai_verification_limit/,
+    );
+    await db.exec("set role authenticated");
+    await assert.rejects(
+      db.query("update private.ai_verification_quotas set max_requests=4"),
+      /permission denied/,
+    );
+    await db.exec("reset role");
+    const totalReservations = Number(
+      (
+        await db.query(
+          "select count(*) as n from private.ai_runs where company_id=$1",
+          [co],
+        )
+      ).rows[0].n,
+    );
+    for (let i = totalReservations; i < 20; i++) {
       await db.exec(
         "delete from private.rate_limits where key like 'ai-user:%'",
       );
@@ -482,13 +531,81 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       });
     }
     await db.exec("delete from private.rate_limits where key like 'ai-user:%'");
+    // Normal production use continues past the old 20/day verification restriction.
+    const normal = await call("question.ai.reserve", {
+      tokenHash: ownerToken,
+      question: "Normal production",
+      sourceIds: freshChunks.map((c) => c.id),
+    });
+    assert.ok(normal.id);
     await assert.rejects(
       call("question.ai.reserve", {
         tokenHash: ownerToken,
-        question: "Rule",
+        question: "Verification stays capped",
         sourceIds: freshChunks.map((c) => c.id),
+        verificationKey: "another-test-verification-key",
       }),
       /ai_daily_limit/,
+    );
+    assert.ok(
+      Number(
+        (
+          await db.query(
+            "select charged_usd from private.ai_runs where id=$1",
+            [reserved.id],
+          )
+        ).rows[0].charged_usd,
+      ) > 0,
+    );
+    await db.query(
+      "update private.ai_monthly_budgets set monthly_limit_usd=0.01 where company_id=$1",
+      [co],
+    );
+    await assert.rejects(
+      call("question.ai.reserve", {
+        tokenHash: ownerToken,
+        question: "Over monthly budget",
+        sourceIds: freshChunks.map((c) => c.id),
+      }),
+      /ai_monthly_budget/,
+    );
+    await db.exec("set role authenticated");
+    await assert.rejects(
+      db.query("update private.ai_monthly_budgets set monthly_limit_usd=5"),
+      /permission denied/,
+    );
+    await db.exec("reset role");
+    // A new Japan calendar month excludes last month's reservations, but caps the next one atomically.
+    await db.query(
+      "update private.ai_runs set created_at=(date_trunc('month',now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo')-interval '1 second' where company_id=$1",
+      [co],
+    );
+    await db.query(
+      "update private.ai_monthly_budgets set monthly_limit_usd=0.04 where company_id=$1",
+      [co],
+    );
+    await call("question.ai.reserve", {
+      tokenHash: ownerToken,
+      question: "New month",
+      sourceIds: freshChunks.map((c) => c.id),
+    });
+    await assert.rejects(
+      call("question.ai.reserve", {
+        tokenHash: ownerToken,
+        question: "Over new month budget",
+        sourceIds: freshChunks.map((c) => c.id),
+      }),
+      /ai_monthly_budget/,
+    );
+    await db.exec("set role authenticated");
+    await assert.rejects(
+      db.query("select private.ai_budget_check($1)", [other]),
+      /budget_scope_denied/,
+    );
+    await db.exec("reset role");
+    await db.query(
+      "update private.ai_monthly_budgets set monthly_limit_usd=5 where company_id=$1",
+      [co],
     );
     await assert.rejects(
       call("member.role", {

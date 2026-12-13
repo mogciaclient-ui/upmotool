@@ -48,6 +48,7 @@ export async function rpc<T = Record<string, unknown>>(
   if (!response.ok) {
     const result = (await response.json().catch(() => ({}))) as {
       code?: string;
+      message?: string;
     };
     const errors: Record<string, [number, string]> = {
       P0400: [400, "ログイン要求の期限が切れました"],
@@ -66,6 +67,32 @@ export async function rpc<T = Record<string, unknown>>(
       "22P02": [400, "入力形式を確認してください"],
       PGRST202: [503, "Supabase APIの追加設定が必要です"],
     };
+    // Only map known server error identifiers; never display arbitrary SQL/provider text.
+    const quotaMessages: Record<string, string> = {
+      ai_monthly_budget:
+        "今月のAI利用上限に達しました。翌月に再開するか、管理者に利用枠を確認してください。",
+      ai_verification_limit:
+        "AIの利用枠を使い切りました。管理者に利用枠の追加を依頼してください。待ち時間では解除されません。",
+      ai_daily_limit:
+        "AIの1日あたりの利用上限に達しました。時間をおいて再度お試しください。",
+      upload_quota:
+        "資料の保存容量の上限に達しました。管理者に保存容量を確認してください。",
+    };
+    if (
+      result.code === "P0429" &&
+      result.message &&
+      Object.hasOwn(quotaMessages, result.message)
+    )
+      throw new AppError(429, result.message, quotaMessages[result.message]);
+    if (
+      result.code === "P0503" &&
+      result.message === "ai_budget_not_configured"
+    )
+      throw new AppError(
+        503,
+        "ai_budget_not_configured",
+        "AIの利用枠が設定されていません。管理者に確認してください。",
+      );
     const mapped = errors[result.code ?? ""] ?? [
       response.status === 401 ? 503 : 500,
       response.status === 401

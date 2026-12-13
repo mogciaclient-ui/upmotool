@@ -75,3 +75,29 @@ test("RPC permission and concurrency failures are mapped without leaking server 
     globalThis.fetch = original;
   }
 });
+
+test("quota exhaustion is distinguished from a temporary rate limit without leaking unknown errors", async () => {
+  configure();
+  const original = globalThis.fetch;
+  try {
+    for (const [message, expected] of [
+      ["ai_monthly_budget", "今月のAI利用上限"],
+      ["ai_verification_limit", "待ち時間では解除されません"],
+      ["ai_daily_limit", "1日あたり"],
+      ["upload_quota", "保存容量"],
+      ["rate_limit", "しばらく待って"],
+      ["private secret SQL", "しばらく待って"],
+    ]) {
+      globalThis.fetch = async () =>
+        Response.json({ code: "P0429", message }, { status: 400 });
+      await assert.rejects(rpc("question.ai.reserve"), (e) => {
+        assert.equal((e as any).status, 429);
+        assert.match((e as Error).message, new RegExp(expected));
+        assert.ok(!(e as Error).message.includes("secret"));
+        return true;
+      });
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});

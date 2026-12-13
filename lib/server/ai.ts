@@ -43,6 +43,7 @@ export function generationRequest(
     throw new AppError(400, "invalid_sources", "参照資料を確認してください");
   const request = {
     model: AI_MODEL,
+    service_tier: "default",
     instructions,
     input: JSON.stringify({
       previousQuestions: previous.slice(-2).map((q) => q.slice(0, 2000)),

@@ -55,6 +55,7 @@ test("bounded source-only request uses direct OpenAI, no storage/tools/retries, 
       assert.equal(url, "https://api.openai.com/v1/responses");
       const payload = JSON.parse(options!.body as string);
       assert.equal(payload.model, AI_MODEL);
+      assert.equal(payload.service_tier, "default");
       assert.equal(payload.store, false);
       assert.equal(payload.max_output_tokens, 2000);
       assert.equal(payload.reasoning.effort, "none");
