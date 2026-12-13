@@ -641,19 +641,6 @@ export default function ConnectedWorkspace() {
                 {answer && (
                   <div className="question">{answer.question ?? question}</div>
                 )}
-                {answer && (
-                  <button
-                    className="ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      setTurns([]);
-                      setAnswer(null);
-                      setQuestion("");
-                    }}
-                  >
-                    新しい会話
-                  </button>
-                )}
                 <div className="card answer">
                   <div className="ai-heading">
                     <span className="ai-icon">
