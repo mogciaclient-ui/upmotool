@@ -702,22 +702,9 @@ export default function ConnectedWorkspace() {
                     </div>
                   </div>
                 )}
-                <div className="card add-knowledge">
-                  <FileText size={42} />
-                  <div>
-                    <h3>答えが見つからないときは</h3>
-                    <p>社内の手順やルールをナレッジページにまとめましょう。</p>
-                  </div>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      setCurrent(null);
-                      setTitle("");
-                      setBody("");
-                      setVersions([]);
-                      setView("pages");
-                    }}
-                  >
+                <div className="card add-knowledge page-create-footer">
+                  <h3>答えが見つからないときは</h3>
+                  <button className="primary" onClick={newPage}>
                     ページを作る
                   </button>
                 </div>

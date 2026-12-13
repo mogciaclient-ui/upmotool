@@ -541,6 +541,24 @@ test("最近の質問の下端をチャット欄に揃え、添付ロゴのア�
   await expect(page.locator(".search-recent")).toContainText(
     "社内の資料を閲覧・検索できます。",
   );
+  await expect(
+    page.getByText("社内の手順やルールをナレッジページにまとめましょう。", {
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  const footerGap = await page
+    .locator(".page-create-footer")
+    .evaluate((node) => {
+      const parent = node.parentElement!;
+      const style = getComputedStyle(parent);
+      return (
+        parent.getBoundingClientRect().bottom -
+        node.getBoundingClientRect().bottom -
+        parseFloat(style.paddingBottom) -
+        parseFloat(style.borderBottomWidth)
+      );
+    });
+  expect(Math.abs(footerGap)).toBeLessThanOrEqual(1);
   const favicon = page.locator('link[rel="icon"][type="image/x-icon"]');
   await expect(favicon).toHaveAttribute("href", /favicon.ico/);
   for (const path of ["/favicon.ico", "/icon.png", "/apple-icon.png"]) {

@@ -768,25 +768,16 @@ export default function Home() {
                       ))}
                     </div>
                   </div>
-                  <div className="add-card card">
-                    <div className="illustration">
-                      <Folder size={42} />
-                      <Sparkles size={20} />
-                    </div>
-                    <div>
-                      <b>答えが見つからないときは</b>
-                      <p>
-                        関連する資料を追加すると、チームの知識が広がります。
-                      </p>
-                    </div>
+                  <div className="add-card card page-create-footer">
+                    <b>答えが見つからないときは</b>
                     <button
                       className="primary"
                       onClick={() => {
-                        setShowUpload(false);
-                        go("files");
+                        newDemoPage();
+                        go("pages");
                       }}
                     >
-                      資料を追加する
+                      ページを作る
                     </button>
                   </div>
                   <div className="subtle-note">
