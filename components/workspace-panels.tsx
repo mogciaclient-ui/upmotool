@@ -1,4 +1,5 @@
 "use client";
+import { uploadFailure } from "../lib/upload-response";
 import { FileContentPreview, type FilePreview } from "./file-content-preview";
 import type { PreviewPage } from "../lib/document-search";
 import { useRef, useState } from "react";
@@ -105,7 +106,10 @@ export function UploadWorkspace({
     [error, setError] = useState(""),
     [dragging, setDragging] = useState(false),
     [pending, setPending] = useState(false),
-    [results, setResults] = useState<{ name: string; status: string }[]>([]);
+    [results, setResults] = useState<
+      { name: string; status: string; message?: string }[]
+    >([]),
+    [failedFiles, setFailedFiles] = useState<File[]>([]);
   const disabled = busy || pending || !folderId;
   async function submit(list: File[]) {
     if (disabled || !list.length) return;
@@ -124,6 +128,8 @@ export function UploadWorkspace({
       return;
     }
     setPending(true);
+    setFailedFiles([]);
+    const retry: File[] = [];
     setResults(list.map((file) => ({ name: file.name, status: "待機中" })));
     try {
       for (let index = 0; index < list.length; index++) {
@@ -141,18 +147,35 @@ export function UploadWorkspace({
                 : row,
             ),
           );
-        } catch {
+        } catch (error) {
+          const failure = uploadFailure(error);
+          retry.push(list[index]);
           setResults((previous) =>
             previous.map((row, i) =>
-              i === index ? { ...row, status: "失敗" } : row,
+              i === index
+                ? { ...row, status: "失敗", message: failure.message }
+                : failure.stop && i > index
+                  ? {
+                      ...row,
+                      status: "未送信",
+                      message: "先のエラーにより追加を停止しました。",
+                    }
+                  : row,
             ),
           );
           setError(
-            "一部の資料を追加できませんでした。通信状態とファイルを確認してください。",
+            failure.stop
+              ? "追加を停止しました。各ファイルの理由を確認してください。"
+              : "追加できなかった資料があります。各ファイルの理由を確認してください。",
           );
+          if (failure.stop) {
+            retry.push(...list.slice(index + 1));
+            break;
+          }
         }
       }
     } finally {
+      setFailedFiles(retry);
       setPending(false);
     }
   }
@@ -218,9 +241,24 @@ export function UploadWorkspace({
               >
                 <FileText size={16} />
                 <b>{result.name}</b>
-                <span role="status">{result.status}</span>
+                <span role="status">
+                  {result.status}
+                  {result.message && (
+                    <small className="upload-failure-message">
+                      {result.message}
+                    </small>
+                  )}
+                </span>
               </div>
             ))}
+            {failedFiles.length > 0 && (
+              <button
+                disabled={disabled}
+                onClick={() => void submit(failedFiles)}
+              >
+                失敗・未送信の資料を再試行
+              </button>
+            )}
           </div>
         )}
       </section>

@@ -85,7 +85,7 @@ test("quota exhaustion is distinguished from a temporary rate limit without leak
       ["ai_verification_limit", "待ち時間では解除されません"],
       ["ai_daily_limit", "1日あたり"],
       ["upload_quota", "保存容量"],
-      ["rate_limit", "しばらく待って"],
+      ["rate_limit", "1分ほど待って"],
       ["private secret SQL", "しばらく待って"],
     ]) {
       globalThis.fetch = async () =>

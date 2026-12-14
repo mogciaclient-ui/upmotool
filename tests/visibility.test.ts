@@ -53,6 +53,8 @@ test("server filters old shared data from employee workspace, downloads, page re
   await assert.rejects(call("file.download", { id: "shared-file" }));
   await assert.rejects(call("page.read", { id: "other-page" }));
   await assert.rejects(call("folder.check", { folderId: "shared" }));
+  await assert.rejects(call("file.authorize", { folderId: "shared" }));
+  await assert.rejects(call("file.upload", { folderId: "other" }));
   await assert.rejects(call("folder.create", { kind: "shared" }));
   assert.equal(calls.includes("file.download"), false);
   assert.equal(calls.includes("page.read"), false);
@@ -63,4 +65,36 @@ test("server filters old shared data from employee workspace, downloads, page re
   assert.equal(calls.filter((op) => op === "workspace").length, 1);
   const owner = personalVisibilityCall({ ...actor, role: "owner" }, raw);
   assert.equal((await owner<typeof data>("workspace")).files.length, 3);
+});
+
+test("members can update their existing pages with server-derived folder IDs, but not other folders", async () => {
+  const actor = {
+    id: "self",
+    company_id: "co",
+    name: "Member",
+    email: "test@example.invalid",
+    role: "member" as const,
+  };
+  const sent: unknown[] = [];
+  const call = personalVisibilityCall(actor, async (operation, payload) => {
+    if (operation === "workspace")
+      return {
+        folders: [{ id: "mine", kind: "personal", owner_id: "self" }],
+        pages: [{ id: "page", folder_id: "mine" }],
+        files: [],
+      } as any;
+    sent.push({ operation, payload });
+    return { ok: true } as any;
+  });
+  await call("page.save", { id: "page", folderId: null, body: "updated" });
+  await call("page.save", { folderId: "mine", body: "new" });
+  await assert.rejects(
+    call("page.save", { id: "other-page", folderId: "mine" }),
+    /対象が見つかりません/,
+  );
+  await assert.rejects(
+    call("page.save", { folderId: "other-folder" }),
+    /対象が見つかりません/,
+  );
+  assert.equal(sent.length, 2);
 });

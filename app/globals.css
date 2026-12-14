@@ -5943,3 +5943,25 @@ table {
   background: #f5f7fa;
   border-radius: 8px;
 }
+.studio-upload-result .upload-failure-message {
+  display: block;
+  color: #b42335;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.studio-upload-result > span {
+  max-width: 55%;
+  text-align: right;
+}
+@media (max-width: 600px) {
+  .studio-upload-result {
+    flex-wrap: wrap;
+  }
+  .studio-upload-result > span {
+    max-width: 100%;
+    width: 100%;
+    text-align: left;
+  }
+}

@@ -1,4 +1,6 @@
 "use client";
+import { readApiResponse } from "../lib/api-response";
+import { checkUploadResponse } from "../lib/upload-response";
 import { sourceExcerpt } from "../lib/source-excerpt";
 import { plainAnswer, isVerificationQuestion } from "../lib/answer-text";
 import {
@@ -111,12 +113,7 @@ async function api(path: string, body?: unknown) {
         }
       : {}),
   });
-  const data = await response.json();
-  if (!response.ok)
-    throw Object.assign(new Error(data.error ?? "通信に失敗しました"), {
-      status: response.status,
-    });
-  return data;
+  return readApiResponse(response);
 }
 export default function ConnectedWorkspace() {
   const [showUpload, setShowUpload] = useState(false);
@@ -147,11 +144,9 @@ export default function ConnectedWorkspace() {
     }
     setViewState(next);
   };
-  const dirty =
-    Boolean(title.trim() || body.trim()) &&
-    (!current ||
-      current.title !== title ||
-      (current.body?.text ?? "") !== body);
+  const dirty = current
+    ? current.title !== title || (current.body?.text ?? "") !== body
+    : Boolean(title.trim() || body.trim());
   const pageEditor = useRef<HTMLTextAreaElement>(null);
   const refresh = async () => {
     const data = (await api("/api/workspace")) as Workspace;
@@ -194,6 +189,21 @@ export default function ConnectedWorkspace() {
       active = false;
     };
   }, []);
+  const forgetWorkspace = () => {
+    setWorkspace(null);
+    setAnswer(null);
+    setTurns([]);
+    setReferenceSource(null);
+    setCurrent(null);
+    setTitle("");
+    setBody("");
+    setVersions([]);
+    setQuestion("");
+    setFolderId("");
+    setShowUpload(false);
+    setMenu(false);
+    setViewState("search");
+  };
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -203,7 +213,7 @@ export default function ConnectedWorkspace() {
     } catch (e) {
       const err = e as Error & { status?: number };
       setError(err.message);
-      if (err.status === 401) setWorkspace(null);
+      if (err.status === 401) forgetWorkspace();
     } finally {
       setBusy(false);
     }
@@ -227,9 +237,22 @@ export default function ConnectedWorkspace() {
       title,
       body,
     });
-    await refresh();
-    await openPage(saved.id);
-    setNotice("保存しました。版の履歴と監査ログを記録しました。");
+    setCurrent({
+      id: saved.id,
+      title,
+      folder_id: current?.folder_id ?? folderId,
+      current_version: saved.current_version,
+      body: { text: body },
+    });
+    try {
+      await openPage(saved.id);
+      await refresh();
+      setNotice("保存しました。版の履歴と監査ログを記録しました。");
+    } catch {
+      setNotice(
+        "ページは保存しました。最新の一覧を取得できなかったため、画面を再読み込みしてください。",
+      );
+    }
   };
   const items = [
     { id: "search", label: "ナレッジ検索", icon: Search },
@@ -318,18 +341,21 @@ export default function ConnectedWorkspace() {
           method: "POST",
           body: form,
           credentials: "same-origin",
+          signal: AbortSignal.timeout(65000),
         });
-        const result = await response.json();
-        if (!response.ok)
-          throw Object.assign(
-            new Error(result.error ?? "アップロードできませんでした"),
-            { status: response.status },
-          );
+        await checkUploadResponse(response);
       }
-      await refresh();
-      setNotice(
-        "資料を保存しました。本文を検索対象に追加し、監査ログを記録しました。",
-      );
+      // Upload success must not become a failure if refreshing the list subsequently fails.
+      try {
+        await refresh();
+        setNotice(
+          "資料を保存しました。本文を検索対象に追加し、監査ログを記録しました。",
+        );
+      } catch {
+        setNotice(
+          "資料は保存しました。一覧を更新できなかったため、画面を再読み込みしてください。",
+        );
+      }
     } catch (error) {
       setError(
         error instanceof Error ? error.message : "アップロードできませんでした",
@@ -447,12 +473,11 @@ export default function ConnectedWorkspace() {
             <button
               className="icon-button"
               title="ログアウト"
+              disabled={busy}
               onClick={() =>
                 run(async () => {
                   await api("/api/auth/logout", {});
-                  setWorkspace(null);
-                  setAnswer(null);
-                  setBody("");
+                  forgetWorkspace();
                 })
               }
             >
@@ -556,8 +581,14 @@ export default function ConnectedWorkspace() {
                   });
                   if (answer)
                     setTurns((previous) => [...previous, answer].slice(-5));
-                  setAnswer(result);
-                  await refresh();
+                  setAnswer(result as Answer);
+                  try {
+                    await refresh();
+                  } catch {
+                    setNotice(
+                      "回答は取得しました。履歴を更新できなかったため、画面を再読み込みしてください。",
+                    );
+                  }
                 });
               }}
             >

@@ -47,7 +47,7 @@ export function FileContentPreview({
       abort.abort();
       setLoading(false);
       setError("本文の読み込みに時間がかかっています。再試行してください。");
-    }, 15000);
+    }, 65000);
     loader
       .current(fileId, abort.signal)
       .then((result) => {

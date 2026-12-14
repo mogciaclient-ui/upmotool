@@ -165,9 +165,18 @@ export async function uploadDocument(
   const { kind, pages } = await parseDocument(file.name, data);
   const chunks = pages.flatMap((p) => {
     const result = [];
-    for (let i = 0; i < p.text.length; i += 1200) {
-      const body = p.text.slice(i, i + 1200);
+    for (let i = 0; i < p.text.length; ) {
+      let end = Math.min(i + 1200, p.text.length);
+      // PostgreSQL JSON rejects an emoji split into unmatched UTF-16 surrogates.
+      if (
+        end < p.text.length &&
+        /[\uD800-\uDBFF]/.test(p.text[end - 1]) &&
+        /[\uDC00-\uDFFF]/.test(p.text[end])
+      )
+        end--;
+      const body = p.text.slice(i, end);
       if (body.trim()) result.push({ page: p.page, body });
+      i = end;
     }
     return result;
   });

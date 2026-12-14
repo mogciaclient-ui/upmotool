@@ -765,3 +765,228 @@ test("資料本文の初回失敗から画面内で再試行できる", async ({
     .click();
   await expect(page.getByLabel("資料の本文")).toContainText("事故対応の手順");
 });
+
+test("PDF解析の理由を個別表示し、回数制限で残りを未送信にして手動再試行する", async ({
+  page,
+}) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: workspace }),
+  );
+  const requests: string[] = [];
+  let retry = false;
+  await page.route("**/api/uploads", (route) => {
+    const body = route.request().postDataBuffer()?.toString() ?? "";
+    requests.push(body);
+    if (retry) return route.fulfill({ json: { id: "saved" } });
+    return body.includes("scan.pdf")
+      ? route.fulfill({
+          status: 422,
+          json: { error: "スキャンPDFはOCRしてからお試しください" },
+        })
+      : route.fulfill({
+          status: 429,
+          json: {
+            error:
+              "1分間の追加上限に達しました。1分ほど待ってから再試行してください。",
+          },
+        });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
+  await page.getByLabel("資料をアップロード", { exact: true }).setInputFiles(
+    ["scan.pdf", "limited.pdf", "waiting.pdf"].map((name) => ({
+      name,
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-fixture"),
+    })),
+  );
+  await expect(
+    page.locator(".studio-upload-result").filter({ hasText: "scan.pdf" }),
+  ).toContainText("OCR");
+  await expect(
+    page.locator(".studio-upload-result").filter({ hasText: "limited.pdf" }),
+  ).toContainText("1分間");
+  await expect(
+    page.locator(".studio-upload-result").filter({ hasText: "waiting.pdf" }),
+  ).toContainText("未送信");
+  expect(requests).toHaveLength(2);
+  retry = true;
+  await page
+    .getByRole("button", { name: "失敗・未送信の資料を再試行", exact: true })
+    .click();
+  await expect(
+    page.locator(".studio-upload-result").filter({ hasText: "waiting.pdf" }),
+  ).toContainText("保存済み");
+  expect(requests).toHaveLength(5);
+});
+
+test("保存後の一覧更新に失敗してもアップロードを失敗扱いにしない", async ({
+  page,
+}) => {
+  let saved = false;
+  await page.route("**/api/workspace", (route) =>
+    saved
+      ? route.fulfill({ status: 503, json: { error: "一時的な失敗" } })
+      : route.fulfill({ json: workspace }),
+  );
+  await page.route("**/api/uploads", (route) => {
+    saved = true;
+    return route.fulfill({ json: { id: "saved" } });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
+  await page.getByLabel("資料をアップロード", { exact: true }).setInputFiles({
+    name: "saved.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("保存済み"),
+  });
+  await expect(page.locator(".studio-upload-result")).toContainText("保存済み");
+  await expect(
+    page.getByRole("status").filter({ hasText: "資料は保存しました。" }),
+  ).toBeVisible();
+});
+
+test("ページ保存後の取得失敗でも保存済みIDを保持して二重作成しない", async ({
+  page,
+}) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({ json: workspace }),
+  );
+  const saves: Record<string, unknown>[] = [];
+  await page.route("**/api/actions", (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === "page.save") {
+      saves.push(input);
+      return route.fulfill({
+        json: { id: "saved-page", current_version: saves.length },
+      });
+    }
+    return route.fulfill({
+      status: 503,
+      json: { error: "一時的な読み込み失敗" },
+    });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ナレッジページ", exact: true })
+    .click();
+  await page.getByLabel("ページタイトル").fill("保存する手順");
+  await page.getByRole("button", { name: "編集", exact: true }).click();
+  await page.getByLabel("ページ本文").fill("本文");
+  await page.getByRole("button", { name: "保存する", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("ページは保存しました");
+  await expect(
+    page.getByRole("button", { name: "保存する", exact: true }),
+  ).toBeDisabled();
+  await page.getByLabel("ページタイトル").fill("更新した手順");
+  await page.getByRole("button", { name: "保存する", exact: true }).click();
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saves[1].id).toBe("saved-page");
+  expect(saves[1].version).toBe(1);
+});
+
+test("回答後に履歴の取得が失敗しても回答を表示し、自動再質問しない", async ({
+  page,
+}) => {
+  let answered = false,
+    calls = 0;
+  await page.route("**/api/workspace", (route) =>
+    answered
+      ? route.fulfill({ status: 503, json: { error: "一時的な失敗" } })
+      : route.fulfill({ json: workspace }),
+  );
+  await page.route("**/api/actions", (route) => {
+    answered = true;
+    calls++;
+    return route.fulfill({
+      json: {
+        id: "q1",
+        question: "確認",
+        answer: "取得済みの回答です。",
+        sources: [],
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByLabel("質問", { exact: true }).fill("確認");
+  await page.getByRole("button", { name: "資料を検索", exact: true }).click();
+  await expect(page.locator(".answer-body")).toContainText("取得済みの回答");
+  await expect(page.getByRole("status")).toContainText("回答は取得しました");
+  expect(calls).toBe(1);
+});
+
+test("ログアウトして別アカウントで入ると前の回答や編集中ページを残さない", async ({
+  page,
+}) => {
+  let second = false,
+    count = 0;
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: second
+        ? {
+            ...workspace,
+            actor: {
+              ...actor,
+              name: "別の利用者",
+              id: "20000000-0000-4000-8000-000000000002",
+            },
+          }
+        : workspace,
+    }),
+  );
+  await page.route("**/api/actions", (route) =>
+    route.fulfill({
+      json: {
+        id: `q${++count}`,
+        question: route.request().postDataJSON().question,
+        answer: "前の利用者だけの回答",
+        sources: [],
+      },
+    }),
+  );
+  await page.route("**/api/auth/logout", (route) => {
+    second = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/auth/native", (route) =>
+    route.fulfill({
+      json:
+        route.request().postDataJSON().action === "qr"
+          ? {
+              id: "new-login",
+              number: 42,
+              qr: "data:image/png;base64,iVBORw0KGgo=",
+              expiresAt: new Date(Date.now() + 60000).toISOString(),
+            }
+          : { status: "complete" },
+    }),
+  );
+  await page.goto("/");
+  for (const question of ["前の質問1", "前の質問2"]) {
+    await page.getByLabel("質問", { exact: true }).fill(question);
+    await page.getByRole("button", { name: "資料を検索", exact: true }).click();
+    await expect.poll(() => count).toBe(question.endsWith("1") ? 1 : 2);
+  }
+  await expect(page.locator(".chat-history")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "ナレッジページ", exact: true })
+    .click();
+  await page.getByLabel("ページタイトル").fill("前の利用者の下書き");
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  await expect(page.locator(".profile")).toContainText("別の利用者");
+  await expect(page.getByLabel("質問", { exact: true })).toHaveValue("");
+  await expect(page.locator(".chat-history")).toHaveCount(0);
+  await expect(
+    page.getByText("前の利用者だけの回答", { exact: false }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "ナレッジページ", exact: true })
+    .click();
+  await expect(page.getByLabel("ページタイトル")).toHaveValue("");
+});

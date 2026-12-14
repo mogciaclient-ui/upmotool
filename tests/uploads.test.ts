@@ -46,3 +46,17 @@ test("folder permission is checked before parsing or persisting a document", asy
   );
   assert.equal(calls, 1);
 });
+
+test("emoji on a chunk boundary remains valid Unicode for PostgreSQL JSON", async () => {
+  const original = "あ".repeat(1199) + "😀" + "続き";
+  const result = await uploadDocument(
+    new File([original], "emoji.txt"),
+    "folder",
+    { actor: {} as any, call: async () => ({}) as any },
+  );
+  assert.equal(result.chunks.map((chunk) => chunk.body).join(""), original);
+  for (const chunk of result.chunks) {
+    assert.equal(chunk.body, Buffer.from(chunk.body).toString("utf8"));
+    assert.ok(chunk.body.length <= 1200);
+  }
+});

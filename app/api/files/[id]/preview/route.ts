@@ -2,6 +2,7 @@ import { withActor } from "../../../../../lib/server/auth";
 import { responseError, uuid } from "../../../../../lib/server/security";
 import { loadFilePreview } from "../../../../../lib/server/file-preview";
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },

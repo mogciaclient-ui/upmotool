@@ -69,6 +69,8 @@ export async function rpc<T = Record<string, unknown>>(
     };
     // Only map known server error identifiers; never display arbitrary SQL/provider text.
     const quotaMessages: Record<string, string> = {
+      rate_limit:
+        "短時間の操作上限に達しました。1分ほど待ってから再試行してください。",
       ai_monthly_budget:
         "今月のAI利用上限に達しました。翌月に再開するか、管理者に利用枠を確認してください。",
       ai_verification_limit:

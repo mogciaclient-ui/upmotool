@@ -66,15 +66,22 @@ export function personalVisibilityCall(actor: Actor, raw: Call): Call {
         items = operation === "file.download" ? data.files : data.pages;
       if (!items.some((item) => item.id === payload.id)) deny();
     }
-    if (operation === "folder.check" || operation === "page.save") {
+    if (
+      operation === "folder.check" ||
+      operation === "page.save" ||
+      operation === "file.authorize" ||
+      operation === "file.upload"
+    ) {
       const data = await visible();
-      if (!data.folders.some((folder) => folder.id === payload.folderId))
-        deny();
-      if (
-        operation === "page.save" &&
-        payload.id &&
-        !data.pages.some((page) => page.id === payload.id)
-      )
+      if (operation === "page.save" && payload.id) {
+        // Existing pages keep their stored folder; the action deliberately sends folderId=null.
+        const page = data.pages.find((page) => page.id === payload.id);
+        if (
+          !page ||
+          !data.folders.some((folder) => folder.id === page.folder_id)
+        )
+          deny();
+      } else if (!data.folders.some((folder) => folder.id === payload.folderId))
         deny();
     }
     if (operation === "folder.create" && payload.kind !== "personal") deny();
