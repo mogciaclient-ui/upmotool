@@ -42,6 +42,10 @@ export async function executeAction(
         version: version(input.version),
         expectedVersion: version(input.expectedVersion),
       });
+    case "question.feedback":
+      if (input.helpful !== false)
+        throw new AppError(400, "invalid_feedback", "評価が正しくありません");
+      return call(action, { id: uuid(input.id), helpful: false });
     case "question.ask": {
       const question = text(input.question, 2000);
       const folderId = input.folderId ? uuid(input.folderId) : null;

@@ -30,7 +30,7 @@ export function Brand() {
 export function RoleOverview() {
   return (
     <div className="role-grid">
-      {["社長（管理者）", "社員"].map((role, index) => (
+      {["管理者", "メンバー"].map((role, index) => (
         <section className="card role-card" key={role}>
           <div className="role-heading">
             <span className={"avatar " + (index ? "role-member" : "")}>社</span>
@@ -38,23 +38,23 @@ export function RoleOverview() {
               <h3>{role}</h3>
               <p>
                 {index
-                  ? "自分の個人フォルダと共有フォルダを使えます"
+                  ? "自分の資料だけを閲覧・検索できます"
                   : "すべてのフォルダと管理機能を使えます"}
               </p>
             </div>
           </div>
           {[
             "自分の個人フォルダ",
-            "他の社員の個人フォルダ",
-            "共有フォルダ・社長フォルダ",
+            "他のメンバーの資料",
+            "既存の共有・管理者用フォルダ",
             "バックアップ・脆弱性診断・ログ",
             "メンバーと権限の管理",
           ].map((text, i) => {
-            const allowed = !index || i === 0 || i === 2;
+            const allowed = !index || i === 0;
             return (
               <p key={text} className={allowed ? "" : "muted"}>
                 <span>{allowed ? "○" : "—"}</span>
-                {index && i === 2 ? "共有フォルダ" : text}
+                {text}
               </p>
             );
           })}
@@ -75,8 +75,7 @@ export function ServiceOverview({ kind }: { kind: "backup" | "scan" }) {
             ["保存期間", "未設定", "保存先の設定が必要です"],
             ["バックアップ容量", "—", "まだ記録はありません"],
           ].map(([label, value, note], i) => (
-            <div className={i ? "card" : "blue-card"} key={label}>
-              <small>{label}</small>
+            <div className="card" key={label}>
               <h2>{value}</h2>
               <p>{note}</p>
             </div>
@@ -229,12 +228,10 @@ export function SearchPageTitle({ count }: { count: number }) {
   return (
     <div className="search-page-title">
       <div>
-        <div className="search-kicker">社内の資料から回答</div>
         <div className="search-title-line">
           <h1 aria-label="ナレッジ検索">
             ナレッジ検索<span>.</span>
           </h1>
-          <p>社内の資料に、なんでも聞く</p>
         </div>
       </div>
       <div className="search-document-count">
@@ -256,11 +253,7 @@ export function SearchNavLabel({ id, label }: { id: string; label: string }) {
   };
   return (
     <span className="search-nav-label">
-      <strong>
-        {titles[id] ?? label}
-        <i>.</i>
-      </strong>
-      <small>{label}</small>
+      <strong>{titles[id] ?? label}</strong>
     </span>
   );
 }

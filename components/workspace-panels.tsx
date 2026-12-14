@@ -60,13 +60,11 @@ export function WorkspaceHeading({ view }: { view: string }) {
   const data = pageNames[view] ?? pageNames.admin;
   return (
     <div className="studio-heading">
-      <div className="search-kicker">{data.kicker}</div>
       <div className="search-title-line">
         <h1 aria-label={data.label}>
           {data.title}
           <span>.</span>
         </h1>
-        <p>{data.description}</p>
       </div>
     </div>
   );
@@ -79,10 +77,7 @@ export function PanelTitle({
 }) {
   return (
     <h3>
-      <span className="search-section-title">
-        {children}
-        <i>.</i>
-      </span>
+      <span className="search-section-title">{children}</span>
     </h3>
   );
 }
@@ -213,23 +208,21 @@ export function UploadWorkspace({
             {error}
           </p>
         )}
-        <div className="studio-upload-results">
-          <PanelTitle english="Uploading">追加した資料</PanelTitle>
-          {results.map((result, index) => (
-            <div
-              className="studio-upload-result"
-              key={`${result.name}-${index}`}
-            >
-              <FileText size={16} />
-              <b>{result.name}</b>
-              <span role="status">{result.status}</span>
-            </div>
-          ))}
-          <small>
-            {files.filter((file) => file.folderId === folderId).length}
-            件の資料を保存しています
-          </small>
-        </div>
+        {results.length > 0 && (
+          <div className="studio-upload-results">
+            <PanelTitle english="Uploading">追加した資料</PanelTitle>
+            {results.map((result, index) => (
+              <div
+                className="studio-upload-result"
+                key={`${result.name}-${index}`}
+              >
+                <FileText size={16} />
+                <b>{result.name}</b>
+                <span role="status">{result.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -237,14 +230,19 @@ export function UploadWorkspace({
 export function FolderWorkspace({
   files,
   onLoadPreview,
+  folders = [],
 }: {
   files: StudioFile[];
+  folders?: StudioFolder[];
   onLoadPreview?: (id: string, signal: AbortSignal) => Promise<FilePreview>;
 }) {
   const [query, setQuery] = useState(""),
-    [selectedId, setSelectedId] = useState("");
-  const visible = files.filter((file) =>
-    file.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+    [selectedId, setSelectedId] = useState(""),
+    [folderFilter, setFolderFilter] = useState("");
+  const visible = files.filter(
+    (file) =>
+      file.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
+      (!folderFilter || file.folderId === folderFilter),
   );
   const selected = visible.find((file) => file.id === selectedId) ?? visible[0];
   return (
@@ -254,6 +252,18 @@ export function FolderWorkspace({
           <b>
             資料一覧 <small>{visible.length}件</small>
           </b>
+          <select
+            aria-label="資料のフォルダ"
+            value={folderFilter}
+            onChange={(e) => setFolderFilter(e.target.value)}
+          >
+            <option value="">すべてのフォルダ</option>
+            {folders.map((folder) => (
+              <option key={folder.id} value={folder.id}>
+                {folder.name}
+              </option>
+            ))}
+          </select>
           <label className="studio-file-filter">
             <Search size={15} />
             <input
@@ -308,10 +318,7 @@ export function FolderWorkspace({
         <div className="search-kicker">選択中の資料</div>
         {selected ? (
           <>
-            <h3>
-              <FileTag kind={selected.kind} />
-              {selected.name}
-            </h3>
+            <h3>{selected.name}</h3>
             <FileContentPreview
               key={selected.id}
               fileId={selected.id}
@@ -352,11 +359,7 @@ export function PageCollection({
     [showAll, setShowAll] = useState(false);
   const list = pages.filter(
     (page) =>
-      page.title.includes(query) &&
-      (scope === "all" ||
-        (scope === "shared"
-          ? page.folder.includes("共有")
-          : page.folder.includes("社長"))),
+      page.title.includes(query) && (scope === "all" || page.folder === scope),
   );
   const visible = showAll ? list : list.slice(0, 5);
   return (
@@ -364,8 +367,9 @@ export function PageCollection({
       <div className="studio-page-scope" aria-label="ページの範囲">
         {[
           ["all", `すべて ${pages.length}`],
-          ["shared", "共有"],
-          ["owner", "社長のみ"],
+          ...Array.from(new Set(pages.map((page) => page.folder))).map(
+            (folder) => [folder, folder],
+          ),
         ].map(([value, label]) => (
           <button
             key={value}
@@ -400,7 +404,13 @@ export function PageCollection({
           </button>
         ))}
       </div>
-      {!list.length && <p className="muted">該当するページはありません。</p>}
+      {!list.length && (
+        <p className="muted">
+          {pages.length
+            ? "該当するページはありません。"
+            : "まだページはありません。新しいページから書き始めましょう。"}
+        </p>
+      )}
       <div className="studio-page-list-footer">
         <small>
           {list.length}件中 {visible.length}件を表示
@@ -438,7 +448,7 @@ export function AdminNavigation({
     <nav className="studio-admin-tabs" aria-label="管理メニュー">
       {[
         ["admin", "概要"],
-        ["unsolved", "参照元のない質問"],
+        ["unsolved", "解決しなかった質問"],
         ["members", "権限"],
         ["logs", "アクセスログ"],
         ["scan", "脆弱性診断"],
@@ -465,14 +475,19 @@ export function AdminOverview({
   onlyUnsolved = false,
 }: {
   members: { name: string; role: string }[];
-  questions: { id?: string; question: string; sources?: unknown[] }[];
+  questions: {
+    id?: string;
+    question: string;
+    sources?: unknown[];
+    helpful?: boolean | null;
+  }[];
   logs: { date: string; name: string; action: string; target: string }[];
   onNavigate: (view: string) => void;
   onUpload: () => void;
   onlyUnsolved?: boolean;
 }) {
   const unresolved = questions.filter(
-    (question) => question.sources?.length === 0,
+    (question) => question.sources?.length === 0 || question.helpful === false,
   );
   return (
     <>
@@ -481,10 +496,17 @@ export function AdminOverview({
           {[
             ["利用者", members.length, "登録メンバー"],
             ["質問", questions.length, "現在閲覧できる質問"],
-            ["参照元なし", unresolved.length, "資料を追加して回答を充実"],
+            ["対応が必要な質問", unresolved.length, "資料を追加して回答を充実"],
             ["最終バックアップ", "未接続", "自動バックアップ未設定"],
           ].map(([label, value, note], index) => (
-            <div className={index === 2 ? "blue-card" : "card"} key={label}>
+            <div
+              className={
+                index === 2 && unresolved.length > 0
+                  ? "card needs-attention"
+                  : "card"
+              }
+              key={label}
+            >
               <small>{label}</small>
               <h2>{value}</h2>
               <p>{note}</p>
@@ -495,13 +517,13 @@ export function AdminOverview({
       <div className="studio-admin-overview">
         <section className="card">
           <div className="studio-section-heading">
-            <PanelTitle english="Unanswered">参照元のない質問</PanelTitle>
+            <PanelTitle english="Unanswered">解決しなかった質問</PanelTitle>
             <button className="link" onClick={() => onNavigate("unsolved")}>
               すべて見る →
             </button>
           </div>
           <p className="muted studio-explanation">
-            参照資料を見つけられなかった、閲覧可能な質問を表示します。
+            参照元がない質問と、解決しなかったと報告された質問を表示します。
           </p>
           <div className="table-scroll">
             <table>
@@ -564,7 +586,7 @@ export function AdminOverview({
                     <th>役割</th>
                     <th>個人</th>
                     <th>共有</th>
-                    <th>社長</th>
+                    <th>管理者専用</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -573,7 +595,7 @@ export function AdminOverview({
                       <td>
                         <b>{member.name}</b>
                       </td>
-                      <td>{member.role === "owner" ? "社長" : "社員"}</td>
+                      <td>{member.role === "owner" ? "管理者" : "メンバー"}</td>
                       <td>
                         {member.role === "owner"
                           ? "全員の資料を閲覧"
@@ -645,4 +667,51 @@ export function exportVisibleLogs(rows: string[][]) {
   link.download = "upmo-visible-audit-logs.csv";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function auditAction(action: string) {
+  return (
+    (
+      {
+        login: "ログイン",
+        logout: "ログアウト",
+        view: "閲覧",
+        search: "検索",
+        "pages.insert": "ページ作成",
+        "pages.update": "ページ更新",
+        "files.insert": "資料追加",
+        "files.update": "資料更新",
+        "folders.insert": "フォルダ作成",
+        "folders.update": "フォルダ更新",
+        "questions.insert": "質問",
+        "questions.update": "回答評価",
+        "question.feedback": "解決しなかった報告",
+        "role.change": "権限変更",
+        "verification.completed": "動作確認",
+      } as Record<string, string>
+    )[action] ?? "その他の操作"
+  );
+}
+export function auditTarget(
+  target: string,
+  files: { id: string; name: string }[],
+  pages: { id: string; title: string }[],
+) {
+  if (!target) return "—";
+  if (target === "workspace:employee-personal-folders")
+    return "メンバーの資料一覧";
+  const id = target.match(/[0-9a-f]{8}-[0-9a-f-]{27,}/i)?.[0];
+  if (id)
+    return (
+      files.find((file) => file.id === id)?.name ??
+      pages.find((page) => page.id === id)?.title ??
+      "記録済みの対象"
+    );
+  if (
+    /^(workspace|session|page|file|question|folder|user|member)[.:]/.test(
+      target,
+    )
+  )
+    return "ワークスペースの操作";
+  return target;
 }

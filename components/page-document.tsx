@@ -118,7 +118,13 @@ export function PageDocument({
           ))}
         </div>
         <div className="page-document-toolbar-meta">
-          <small>{saved ? "保存済み" : "未保存の変更"}</small>
+          <small>
+            {!title.trim() && !body.trim()
+              ? "新しいページ"
+              : saved
+                ? "保存済み"
+                : "未保存の変更"}
+          </small>
           <button aria-pressed={editing} onClick={() => setEditing(!editing)}>
             {editing ? "プレビュー" : "編集"}
           </button>

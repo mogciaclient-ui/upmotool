@@ -22,7 +22,8 @@ export function FileContentPreview({
     [draft, setDraft] = useState(""),
     [term, setTerm] = useState(""),
     [active, setActive] = useState(0),
-    [sequence, setSequence] = useState(0);
+    [sequence, setSequence] = useState(0),
+    [attempt, setAttempt] = useState(0);
   const loader = useRef(onLoad);
   loader.current = onLoad;
   const container = useRef<HTMLDivElement>(null),
@@ -42,6 +43,11 @@ export function FileContentPreview({
       setError("この資料の本文はまだ読み込まれていません。");
       return;
     }
+    const timeout = setTimeout(() => {
+      abort.abort();
+      setLoading(false);
+      setError("本文の読み込みに時間がかかっています。再試行してください。");
+    }, 15000);
     loader
       .current(fileId, abort.signal)
       .then((result) => {
@@ -54,10 +60,14 @@ export function FileContentPreview({
           );
       })
       .finally(() => {
+        clearTimeout(timeout);
         if (!abort.signal.aborted) setLoading(false);
       });
-    return () => abort.abort();
-  }, [fileId, version, initialPages]);
+    return () => {
+      clearTimeout(timeout);
+      abort.abort();
+    };
+  }, [fileId, version, initialPages, attempt]);
   const matches = useMemo(
     () => findDocumentMatches(pages, term),
     [pages, term],
@@ -131,7 +141,14 @@ export function FileContentPreview({
         aria-label="資料の本文"
       >
         {loading && <p role="status">本文を読み込み中…</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <div>
+            <p role="alert">{error}</p>
+            <button onClick={() => setAttempt((value) => value + 1)}>
+              本文を再読み込み
+            </button>
+          </div>
+        )}
         {!loading && !error && !pages.length && (
           <p>表示できる本文はありません。</p>
         )}

@@ -87,6 +87,9 @@ async function initialize() {
   await db.query("insert into private.rpc_config(signing_key) values($1)", [
     key,
   ]);
+  await db.exec(
+    await readFile("database/20261214060415_question_feedback.sql", "utf8"),
+  );
   return db;
 }
 test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session revocation", async () => {
@@ -385,6 +388,46 @@ test("signed HTTPS RPC retains RLS, replay protection, atomic audit and session 
       answer: "FORGED",
     });
     assert.equal(answer.answer, "After [1]");
+    await assert.rejects(
+      call("question.feedback", { tokenHash: ownerToken, id: answer.id }),
+      /not_found/,
+    );
+    await assert.rejects(
+      call("question.feedback", { tokenHash: foreignToken, id: answer.id }),
+      /not_found/,
+    );
+    assert.equal(
+      (
+        await call("question.feedback", {
+          tokenHash: memberToken,
+          id: answer.id,
+        })
+      ).helpful,
+      false,
+    );
+    assert.equal(
+      (
+        await call("question.feedback", {
+          tokenHash: memberToken,
+          id: answer.id,
+        })
+      ).ok,
+      true,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int n from public.access_logs where action='questions.update' and target=$1",
+          [answer.id],
+        )
+      ).rows[0].n,
+      1,
+    );
+    const reported = await call("workspace", { tokenHash: ownerToken });
+    assert.equal(
+      reported.questions.find((q) => q.id === answer.id)?.helpful,
+      false,
+    );
     await assert.rejects(
       call("question.save", {
         tokenHash: memberToken,

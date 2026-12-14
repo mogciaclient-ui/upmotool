@@ -1,8 +1,16 @@
 "use client";
+import { sourceExcerpt } from "../lib/source-excerpt";
 import { plainAnswer, isVerificationQuestion } from "../lib/answer-text";
+import {
+  AnswerCitations,
+  SourceDialog,
+  type CitationSource,
+} from "./answer-citations";
 import { PageDocument } from "./page-document";
 import {
   exportVisibleLogs,
+  auditAction,
+  auditTarget,
   WorkspaceHeading,
   FolderWorkspace,
   UploadWorkspace,
@@ -63,16 +71,8 @@ type Answer = {
   answer: string;
   mode?: string;
   generation?: { mode: string };
-  sources: {
-    id: string;
-    name: string;
-    body?: string;
-    page_number?: number;
-    file_id?: string;
-    fileId?: string;
-    pageNumber?: number;
-    excerpt?: string;
-  }[];
+  sources: CitationSource[];
+  helpful?: boolean | null;
 };
 type Workspace = {
   actor: Actor;
@@ -120,11 +120,14 @@ async function api(path: string, body?: unknown) {
 }
 export default function ConnectedWorkspace() {
   const [showUpload, setShowUpload] = useState(false);
+  const [referenceSource, setReferenceSource] = useState<CitationSource | null>(
+    null,
+  );
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [error, setError] = useState(""),
     [checkingSession, setCheckingSession] = useState(true),
     [busy, setBusy] = useState(false),
-    [view, setView] = useState("search"),
+    [view, setViewState] = useState("search"),
     [menu, setMenu] = useState(false),
     [folderId, setFolderId] = useState(""),
     [question, setQuestion] = useState(""),
@@ -137,6 +140,18 @@ export default function ConnectedWorkspace() {
       { version: number; updated_at: string }[]
     >([]),
     [notice, setNotice] = useState("");
+  const setView = (next: string) => {
+    if (next !== view) {
+      setNotice("");
+      setError("");
+    }
+    setViewState(next);
+  };
+  const dirty =
+    Boolean(title.trim() || body.trim()) &&
+    (!current ||
+      current.title !== title ||
+      (current.body?.text ?? "") !== body);
   const pageEditor = useRef<HTMLTextAreaElement>(null);
   const refresh = async () => {
     const data = (await api("/api/workspace")) as Workspace;
@@ -426,7 +441,7 @@ export default function ConnectedWorkspace() {
             <div>
               <b>{workspace.actor.name}</b>
               <small>
-                {workspace.actor.role === "owner" ? "社長（管理者）" : "社員"}
+                {workspace.actor.role === "owner" ? "管理者" : "メンバー"}
               </small>
             </div>
             <button
@@ -447,15 +462,6 @@ export default function ConnectedWorkspace() {
         </div>
       </aside>
       <main>
-        {
-          <div className="search-workspace-bar">
-            <b>ナレッジワークスペース</b>
-            <span>閲覧できる社内資料から、必要な知識を探せます。</span>
-            <span className="search-role">
-              {workspace.actor.role === "owner" ? "社長" : "社員"}
-            </span>
-          </div>
-        }
         <header>
           <div className="header-top">
             <div>
@@ -501,8 +507,12 @@ export default function ConnectedWorkspace() {
                           workspace.members.find(
                             (member) => member.id === log.user_id,
                           )?.name ?? "—",
-                          log.action,
-                          log.target ?? "",
+                          auditAction(log.action),
+                          auditTarget(
+                            log.target,
+                            workspace.files,
+                            workspace.pages,
+                          ),
                         ]),
                       ])
                     }
@@ -520,7 +530,12 @@ export default function ConnectedWorkspace() {
               )}
 
               {view === "pages" && (
-                <button disabled={busy || !folderId} onClick={() => run(save)}>
+                <button
+                  disabled={
+                    busy || !folderId || !dirty || !title.trim() || !body.trim()
+                  }
+                  onClick={() => run(save)}
+                >
                   保存する
                 </button>
               )}
@@ -629,9 +644,11 @@ export default function ConnectedWorkspace() {
                   <div className="chat-history" key={turn.id ?? i}>
                     <div className="question">{turn.question}</div>
                     <div className="card answer">
-                      <p style={{ whiteSpace: "pre-wrap" }}>
-                        {plainAnswer(turn.answer)}
-                      </p>
+                      <AnswerCitations
+                        text={turn.answer}
+                        sources={turn.sources}
+                        onOpen={setReferenceSource}
+                      />
                       <small>
                         参照元：{turn.sources.map((s) => s.name).join("、")}
                       </small>
@@ -649,20 +666,13 @@ export default function ConnectedWorkspace() {
                     <b>回答 · upmo. AI</b>
                   </div>
                   <div className="answer-body">
-                    {answer && (
-                      <h2 className="search-answer-question">
-                        {answer.question ?? question}
-                      </h2>
-                    )}
                     {answer ? (
                       <>
-                        <p style={{ whiteSpace: "pre-wrap" }}>
-                          {plainAnswer(answer.answer)}
-                        </p>
-                        <div className="notice">
-                          <b>参照元を確認してください</b>
-                          <p>回答とあわせて、右側の資料も確認してください。</p>
-                        </div>
+                        <AnswerCitations
+                          text={answer.answer}
+                          sources={answer.sources}
+                          onOpen={setReferenceSource}
+                        />
                         <p className="muted search-disclaimer">
                           {(answer.mode ?? answer.generation?.mode) ===
                           "generated"
@@ -683,38 +693,37 @@ export default function ConnectedWorkspace() {
                     )}
                   </div>
                 </div>
-                {workspace.questions.length > 0 && (
-                  <div className="follow-up">
-                    <p>最近の質問から聞く</p>
-                    <div>
-                      {workspace.questions.slice(0, 3).map((q) => (
-                        <button
-                          key={q.id}
-                          onClick={() => {
-                            setQuestion(q.question);
-                            setAnswer(q);
-                            setTurns([]);
-                          }}
-                        >
-                          {q.question}
-                        </button>
-                      ))}
-                    </div>
+                {answer && (
+                  <div className="answer-actions">
+                    <button
+                      disabled={busy || !answer.id || answer.helpful === false}
+                      onClick={() =>
+                        run(async () => {
+                          await act("question.feedback", {
+                            id: answer.id,
+                            helpful: false,
+                          });
+                          setAnswer({ ...answer, helpful: false });
+                          await refresh();
+                          setNotice("解決しなかった質問として記録しました。");
+                        })
+                      }
+                    >
+                      {answer.helpful === false ? "報告済み" : "解決しなかった"}
+                    </button>
+                    {(answer.helpful === false ||
+                      answer.sources.length === 0) && (
+                      <button className="primary" onClick={newPage}>
+                        ページを作る
+                      </button>
+                    )}
                   </div>
                 )}
-                <div className="card add-knowledge page-create-footer">
-                  <h3>答えが見つからないときは</h3>
-                  <button className="primary" onClick={newPage}>
-                    ページを作る
-                  </button>
-                </div>
               </section>
               <aside className="right-column">
                 <div className="card">
                   <h3>
-                    <span className="search-section-title">
-                      参照した資料<i>.</i>
-                    </span>
+                    <span className="search-section-title">参照した資料</span>
 
                     <small>{answer?.sources.length ?? 0}件</small>
                   </h3>
@@ -725,7 +734,12 @@ export default function ConnectedWorkspace() {
                         <FileText size={17} />
                         <b>{source.name}</b>
                       </div>
-                      <p>{plainAnswer(source.body ?? source.excerpt ?? "")}</p>
+                      <p>
+                        {sourceExcerpt(
+                          plainAnswer(source.body ?? source.excerpt ?? ""),
+                          answer.question ?? question,
+                        )}
+                      </p>
                       {(source.page_number ?? source.pageNumber) &&
                         !/\.docx$/i.test(source.name) && (
                           <small>
@@ -756,9 +770,7 @@ export default function ConnectedWorkspace() {
                 </div>
                 <div className="card search-recent">
                   <h3>
-                    <span className="search-section-title">
-                      最近の質問<i>.</i>
-                    </span>
+                    <span className="search-section-title">最近の質問</span>
                   </h3>
                   {workspace.questions.slice(0, 3).map((q) => (
                     <button
@@ -802,6 +814,7 @@ export default function ConnectedWorkspace() {
           {view === "files" && (
             <FolderWorkspace
               files={studioFiles}
+              folders={workspace.folders}
               onLoadPreview={loadFilePreview}
             />
           )}
@@ -822,8 +835,12 @@ export default function ConnectedWorkspace() {
                     workspace.members.find(
                       (member) => member.id === log.user_id,
                     )?.name ?? "—",
-                  action: log.action,
-                  target: log.target,
+                  action: auditAction(log.action),
+                  target: auditTarget(
+                    log.target,
+                    workspace.files,
+                    workspace.pages,
+                  ),
                 }))}
                 onNavigate={setView}
                 onUpload={openUpload}
@@ -861,14 +878,12 @@ export default function ConnectedWorkspace() {
                 }
                 author={workspace.actor.name}
                 version={current?.current_version ?? 1}
-                saved={Boolean(
-                  current &&
-                  current.title === title &&
-                  (current.body?.text ?? "") === body,
-                )}
+                saved={!dirty}
               />
               <details className="studio-page-options">
-                <summary>版の履歴・テンプレート</summary>
+                <summary>
+                  {current ? "変更履歴・テンプレート" : "テンプレートを使う"}
+                </summary>
                 <div className="blue-card">
                   <small>検索への反映</small>
                   <h2>
@@ -1024,24 +1039,16 @@ export default function ConnectedWorkspace() {
                             </td>
                             <td>
                               <span className="pill">
-                                {(
-                                  {
-                                    login: "ログイン",
-                                    logout: "ログアウト",
-                                    view: "閲覧",
-                                    search: "検索",
-                                    "pages.insert": "ページ作成",
-                                    "files.insert": "資料アップロード",
-                                    "pages.update": "ページ更新",
-                                    "folders.insert": "フォルダ作成",
-                                    "folders.update": "フォルダ更新",
-                                    "questions.insert": "資料検索",
-                                    "role.change": "役割変更",
-                                  } as Record<string, string>
-                                )[l.action] ?? l.action}
+                                {auditAction(l.action)}
                               </span>
                             </td>
-                            <td>{l.target}</td>
+                            <td>
+                              {auditTarget(
+                                l.target,
+                                workspace.files,
+                                workspace.pages,
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1096,8 +1103,8 @@ export default function ConnectedWorkspace() {
                                   });
                               }}
                             >
-                              <option value="owner">社長（管理者）</option>
-                              <option value="member">社員</option>
+                              <option value="owner">管理者</option>
+                              <option value="member">メンバー</option>
                             </select>
                           </td>
                         </tr>
@@ -1118,6 +1125,12 @@ export default function ConnectedWorkspace() {
           )}
         </div>
       </main>
+      {referenceSource && (
+        <SourceDialog
+          source={referenceSource}
+          onClose={() => setReferenceSource(null)}
+        />
+      )}
     </div>
   );
 }

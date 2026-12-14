@@ -5804,3 +5804,142 @@ table {
   margin: 0;
   font-size: 13px;
 }
+
+.source-reference-dialog::backdrop {
+  background: #10182866;
+}
+.source-reference-dialog {
+  max-width: calc(100vw - 32px);
+}
+.source-reference-dialog .source-original-link {
+  color: var(--blue);
+  font-size: 12px;
+  padding: 10px 14px;
+}
+.citation:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+/* Quiet, compact workspace surfaces. */
+.workspace-screen[data-view] > main > header {
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #182c4710;
+  margin-top: 20px;
+  padding: 20px 24px;
+}
+.workspace-screen[data-view] > main > header h1 {
+  font-size: 28px;
+  letter-spacing: -0.6px;
+}
+.workspace-screen[data-view] .card {
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #182c470b;
+}
+.workspace-screen[data-view] button,
+.workspace-screen[data-view] input,
+.workspace-screen[data-view] select,
+.workspace-screen[data-view] textarea {
+  border-radius: 6px;
+}
+.workspace-screen[data-view] .sidebar nav button > svg {
+  border: 0;
+  border-radius: 8px;
+}
+.workspace-screen[data-view] .sidebar nav button {
+  border-radius: 8px;
+}
+.workspace-screen[data-view="search"] .search-layout > section {
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #182c470b;
+  padding: 22px 24px;
+}
+.workspace-screen[data-view="search"] .answer {
+  box-shadow: none;
+  padding: 0;
+}
+.workspace-screen[data-view="search"] .columns > section > .question {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  background: #f4f6fa;
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+.workspace-screen[data-view="search"] .ai-heading {
+  padding-bottom: 12px;
+}
+.workspace-screen[data-view="search"] .answer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 20px;
+}
+.workspace-screen[data-view="search"] .search-disclaimer {
+  margin-top: 20px;
+  font-size: 11px;
+}
+.workspace-screen[data-view] .needs-attention {
+  background: #fff6e7;
+  color: #855000;
+}
+.workspace-screen[data-view] .blue-card {
+  background: #f2f5fa;
+  color: var(--ink);
+  border-radius: 12px;
+}
+.workspace-screen[data-view] .scan-summary {
+  background: white;
+  color: var(--ink);
+}
+.workspace-screen[data-view] .studio-service-unconnected {
+  background: #f4f5f7;
+  color: #555;
+}
+.workspace-screen[data-view] .studio-file-table .card-top {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.workspace-screen[data-view] .studio-file-table select {
+  max-width: 180px;
+  font-size: 12px;
+  padding: 8px;
+}
+.workspace-screen[data-view] .studio-page-options {
+  background: transparent;
+  border: 0;
+}
+@media (max-width: 700px) {
+  .workspace-screen[data-view] > main > header h1 {
+    font-size: 24px;
+  }
+  .workspace-screen[data-view] > main > header {
+    margin: 12px 14px 0;
+    padding: 18px;
+  }
+}
+.workspace-screen[data-view] .blue-card::after {
+  display: none;
+}
+.workspace-screen[data-view] .studio-page-options > .blue-card,
+.workspace-screen[data-view] .studio-page-options > .notice {
+  display: none;
+}
+.workspace-screen[data-view="search"] .columns > section > .question {
+  color: var(--ink);
+  padding: 10px 14px;
+}
+.workspace-screen[data-view] .search-box {
+  border-width: 1px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.workspace-screen[data-view] .source {
+  border: 0;
+  background: #f5f7fa;
+  border-radius: 8px;
+}

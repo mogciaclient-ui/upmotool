@@ -91,6 +91,7 @@ test("接続画面の保存・競合表示（API応答をモック）", async ({
   expect(saved).not.toHaveProperty("company_id");
   expect(saved).not.toHaveProperty("updated_by");
   conflict = true;
+  await page.getByLabel("ページタイトル").fill("変更した試験手順");
   await page.getByRole("button", { name: "保存する", exact: true }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "他の人が更新" }),
@@ -181,11 +182,33 @@ test("AI回答・参照元・続けての質問を表示し、新しい会話ボ
     }),
   ).toBeVisible();
   await expect(page.getByText("申請手順", { exact: true })).toBeVisible();
+  const citation = page.getByRole("button", {
+    name: "参照元1：申請手順",
+    exact: true,
+  });
+  await citation.click();
+  await expect(page.getByRole("dialog", { name: "申請手順" })).toContainText(
+    "申請期限は金曜日です。",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(citation).toBeFocused();
+
   await page.getByLabel("質問", { exact: true }).fill("必要なものは？");
   await page.getByRole("button", { name: "AIに質問", exact: true }).click();
   await expect(page.locator(".chat-history")).toContainText("申請期限は？");
   expect(inputs[1].previousIds).toEqual(["q1"]);
   expect(inputs[1]).not.toHaveProperty("answer");
+  await page
+    .locator(".chat-history")
+    .getByRole("button", { name: "参照元1：申請手順" })
+    .click();
+  await expect(page.getByRole("dialog", { name: "申請手順" })).toContainText(
+    "金曜日",
+  );
+  await page.getByRole("button", { name: "回答に戻る", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
   await expect(
     page.getByRole("button", { name: "新しい会話", exact: true }),
   ).toHaveCount(0);
@@ -439,8 +462,8 @@ test("日本語の見出しと通常の履歴を表示し、検証用質問と�
   await page.goto("/");
   await expect(page.locator("h1")).toContainText("ナレッジ検索");
   await expect(page.locator(".search-section-title")).toHaveText([
-    "参照した資料.",
-    "最近の質問.",
+    "参照した資料",
+    "最近の質問",
   ]);
   await expect(page.getByText("ReleasePanda", { exact: false })).toHaveCount(0);
   await expect(page.getByText("BudgetPenguin", { exact: false })).toHaveCount(
@@ -546,19 +569,9 @@ test("最近の質問の下端をチャット欄に揃え、添付ロゴのア�
       exact: true,
     }),
   ).toHaveCount(0);
-  const footerGap = await page
-    .locator(".page-create-footer")
-    .evaluate((node) => {
-      const parent = node.parentElement!;
-      const style = getComputedStyle(parent);
-      return (
-        parent.getBoundingClientRect().bottom -
-        node.getBoundingClientRect().bottom -
-        parseFloat(style.paddingBottom) -
-        parseFloat(style.borderBottomWidth)
-      );
-    });
-  expect(Math.abs(footerGap)).toBeLessThanOrEqual(1);
+  await expect(
+    page.getByRole("button", { name: "ページを作る", exact: true }),
+  ).toHaveCount(0);
   const favicon = page.locator('link[rel="icon"][type="image/x-icon"]');
   await expect(favicon).toHaveAttribute("href", /favicon.ico/);
   for (const path of ["/favicon.ico", "/icon.png", "/apple-icon.png"]) {
@@ -604,4 +617,151 @@ test("月額上限では待機を促さず、勝手に再試行しない", async
     "しばらく待って",
   );
   expect(asks).toBe(1);
+});
+
+test("整理後の検索・空ページ・フォルダ・管理6タブと評価を確認する", async ({
+  page,
+}, testInfo) => {
+  let reported = false;
+  const question = {
+    id: "10000000-0000-4000-8000-000000000001",
+    question: "事故対応",
+    answer: "担当者へ報告します。[1]",
+    sources: [
+      {
+        id: "s1",
+        name: "基本方針.docx",
+        body: "文書番号：SCS-1\n教育を行う。\n事故やその疑いは担当者へ報告し復旧に努める。",
+      },
+    ],
+    helpful: null as boolean | null,
+  };
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: {
+        ...workspace,
+        aiEnabled: true,
+        questions: [{ ...question, helpful: reported ? false : null }],
+        logs: [
+          {
+            id: "log1",
+            user_id: actor.id,
+            created_at: "2026-12-14T01:00:00Z",
+            action: "view",
+            target: "workspace:employee-personal-folders",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/actions", (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === "question.feedback") {
+      expect(input.id).toBe(question.id);
+      reported = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ json: question });
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/");
+  await expect(page.locator(".search-workspace-bar")).toHaveCount(0);
+  await expect(page.locator(".follow-up")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "ページを作る", exact: true }),
+  ).toHaveCount(0);
+  await page.locator(".search-recent").getByRole("button").click();
+  await expect(page.locator(".source")).toContainText("事故やその疑い");
+  await expect(page.locator(".source")).not.toContainText("文書番号");
+  await page
+    .getByRole("button", { name: "解決しなかった", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "報告済み", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "ページを作る", exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("search.png") });
+  await page
+    .getByRole("button", { name: "ナレッジページ", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "保存する", exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByText("未保存の変更", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "まだページはありません。新しいページから書き始めましょう。",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("pages.png") });
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await expect(page.getByLabel("資料のフォルダ")).toBeVisible();
+  await page.getByRole("button", { name: "資料を追加", exact: true }).click();
+  await expect(page.locator(".studio-upload-results")).toHaveCount(0);
+  await page.getByRole("button", { name: "管理", exact: true }).click();
+  const tabs = page.locator(".studio-admin-tabs");
+  for (const name of [
+    "概要",
+    "解決しなかった質問",
+    "権限",
+    "アクセスログ",
+    "脆弱性診断",
+    "バックアップ",
+  ]) {
+    await tabs.getByRole("button", { name, exact: true }).click();
+    await expect(page.locator("main")).not.toContainText(
+      "workspace:employee-personal-folders",
+    );
+    if (name === "概要") {
+      await expect(page.locator(".studio-admin-log")).toContainText("閲覧");
+      await expect(page.locator(".studio-admin-log")).toContainText(
+        "メンバーの資料一覧",
+      );
+      await page.screenshot({ path: testInfo.outputPath("admin.png") });
+    }
+  }
+});
+
+test("資料本文の初回失敗から画面内で再試行できる", async ({ page }) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: {
+        ...workspace,
+        files: [
+          {
+            id: "f1",
+            name: "手順.docx",
+            folder_id: folder.id,
+            kind: "docx",
+            status: "ready",
+          },
+        ],
+      },
+    }),
+  );
+  let recover = false;
+  await page.route("**/api/files/f1/preview", (route) =>
+    !recover
+      ? route.fulfill({ status: 503, json: { error: "一時的な失敗" } })
+      : route.fulfill({
+          json: { pages: [{ page: 1, text: "事故対応の手順" }] },
+        }),
+  );
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "ファイル・フォルダ", exact: true })
+    .click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "本文を表示できません" }),
+  ).toBeVisible();
+  recover = true;
+  await page
+    .getByRole("button", { name: "本文を再読み込み", exact: true })
+    .click();
+  await expect(page.getByLabel("資料の本文")).toContainText("事故対応の手順");
 });
